@@ -1,0 +1,150 @@
+#Constants {
+    includeNativeBool: true;
+}
+Form {
+    background-color: #f7f3ef;
+}
+Header {
+    background-color: #ffffff;
+    border-bottom: 1px solid #e9dfda;
+    padding: 2mm 5mm;
+    margin: 0;
+}
+Brand {
+    color: #d6001c;
+    font-family: "native:MainBold";
+    font-size: 3.2mm;
+    padding: 1mm;
+}
+Page {
+    padding: 4mm 6mm;
+    margin: 0;
+}
+Hero {
+    color: #282b33;
+    font-family: "native:MainBold";
+    font-size: 3.2mm;
+    padding: 2mm 1mm 0 1mm;
+}
+Subtitle, Body {
+    color: #686770;
+    font-size: 1.8mm;
+    padding: 0.5mm 0;
+}
+Card, JobCard {
+    background-color: #ffffff;
+    border: 1px solid #e8dfd8;
+    border-radius: 3mm;
+    padding: 2.5mm;
+    margin: 1mm;
+}
+SectionTitle, CardTitle {
+    color: #303238;
+    font-family: "native:MainBold";
+    font-size: 2.2mm;
+    padding: 1mm 0;
+}
+FieldLabel {
+    color: #303238;
+    font-family: "native:MainBold";
+    font-size: 1.8mm;
+    padding: 2mm 0 0.5mm 0;
+}
+Input {
+    background-color: #ffffff;
+    color: #303238;
+    border: 1px solid #c9c0ba;
+    border-radius: 2mm;
+    padding: 2mm;
+    margin: 1mm 0;
+    font-size: 1.9mm;
+}
+Primary, Primary.pressed {
+    background-color: #d6001c;
+    color: #ffffff;
+    border: 1px solid #d6001c;
+    border-radius: 3mm;
+    padding: 2mm 3mm;
+    margin: 1mm;
+    font-family: "native:MainBold";
+    font-size: 1.9mm;
+}
+Primary.disabled {
+    background-color: #e2d9d4;
+    color: #666064;
+    border: 1px solid #e2d9d4;
+    border-radius: 3mm;
+    padding: 2mm 3mm;
+    margin: 2mm 0;
+}
+Secondary, Danger {
+    background-color: #ffffff;
+    color: #b90018;
+    border: 1px solid #e8dfd8;
+    border-radius: 2mm;
+    padding: 1.5mm 2mm;
+    margin: 1mm;
+    font-size: 1.9mm;
+}
+NavButton {
+    background-color: #ffffff;
+    color: #686770;
+    border: 1px solid #ffffff;
+    border-radius: 2mm;
+    padding: 2mm;
+    margin: 0.5mm;
+    font-size: 1.9mm;
+}
+NavActive {
+    background-color: #fff1f1;
+    color: #c90020;
+    border: 1px solid #fff1f1;
+    border-radius: 2mm;
+    padding: 2mm;
+    margin: 0.5mm;
+    font-family: "native:MainBold";
+    font-size: 1.9mm;
+}
+TonieCard, SelectedTonie {
+    background-color: #fffaf7;
+    color: #303238;
+    border: 1px solid #e8dfd8;
+    border-radius: 2mm;
+    padding: 2mm;
+    margin: 1mm 0;
+    font-size: 2.5mm;
+}
+StoryRow {
+    border-bottom: 1px solid #e8dfd8;
+    padding: 1mm 0;
+    margin: 0;
+}
+Artwork {
+    padding: 1mm 2mm 1mm 0;
+    margin: 0;
+}
+SelectedTonie {
+    border: 2px solid #d6001c;
+    color: #ba0018;
+}
+Notice {
+    color: #a00015;
+    font-size: 1.9mm;
+    padding: 1mm 0;
+}
+Review, JobStatus {
+    color: #303238;
+    font-family: "native:MainBold";
+    font-size: 1.9mm;
+    padding: 1mm 0;
+}
+Chapter, Footnote {
+    color: #686167;
+    font-size: 1.7mm;
+    padding: 1mm 0;
+}
+TonieText {
+    color: #303238;
+    font-size: 1.9mm;
+    padding: 1mm;
+}
