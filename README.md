@@ -1,45 +1,143 @@
 # storybook-uploader
 
-Download story books and other audio from YouTube and upload them to your
-[Toniebox](https://tonies.com) creative Tonies.
-
-It strings together:
-
-* [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download the audio from YouTube,
-* [ffmpeg](https://ffmpeg.org) (used by yt-dlp) to convert it to mp3, and
-* [toniebox-api](https://github.com/maximilianvoss/toniebox-api) to upload it as a new chapter to a creative Tonie.
+Java/Maven [Codename One](https://www.codenameone.com) web app for adding
+YouTube audio and saved MP3s to your Creative Tonies. Its Codename One backend
+runs on the JVM and serves the browser application on **localhost only**.
 
 ## Prerequisites
 
-* [JBang](https://www.jbang.dev) (it will fetch a JDK 17+ if needed)
-* For uploads, `yt-dlp` and `ffmpeg` on your `PATH` (`--yt-dlp` can specify an executable path)
+* JDK 17 or newer. The included Maven wrapper downloads Maven.
+* [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube preview/download.
+* [ffmpeg and ffprobe](https://ffmpeg.org) for MP3 conversion and validation.
+* Your my.tonies.com username/password for managing and uploading to Tonies.
 
-The script checks credentials and upload tools before logging in. Listing Tonies
-does not require `yt-dlp` or `ffmpeg`. JBang and Java must be available before
-the script starts, so the script cannot check them itself.
+Put the tools on `PATH`, or set `YT_DLP`, `FFMPEG`, and `FFPROBE` to their
+executable paths. Library playback/listing does not need yt-dlp or Tonie credentials.
 
-## Usage
+## Build and run
 
-Provide your Tonie (my.tonies.com) credentials as environment variables:
+From the repository root in PowerShell:
 
-```bash
-export TONIE_USERNAME=you@example.com
-export TONIE_PASSWORD=secret
+```powershell
+.\mvnw.cmd -pl backend -am -Dcodename1.platform=backend package cn1:backend-webapp cn1:backend
 ```
 
-List your creative Tonies and their chapters:
+Open **http://localhost:8080/** and enter your Tonie credentials when prompted.
+Stop the backend with Ctrl+C. Use **Change Tonie account** on the Tonies page to
+replace them. A failed connection retains the saved credentials so you can retry
+or edit them.
 
-```bash
-jbang TonieUpload.java --list
+On Linux/macOS, use `sh ./mvnw` instead of `.\mvnw.cmd`.
+
+The backend defaults Codename One's upload-body and total upload limits to 251 MiB.
+If overriding `CN1_HTTP_MAX_SPOOLED_BODY_MB` or `CN1_HTTP_MAX_UPLOAD_MB`, set each
+to at least 251. Imports are limited to **250 MiB** and stream through temporary
+disk storage rather than loading the entire MP3 into memory. `PORT` overrides 8080.
+
+The frontend is real Codename One Java/CSS, compiled locally to JavaScript. No
+Codename One cloud-build account is required. Its small browser-native bridge
+handles only the browser file chooser/import transport and audio playback.
+The backend uses Codename One's HTTP server and Maven goals, **not Spring Boot**.
+It intentionally requires a JVM: `cn1:backend-package` native binaries are not
+supported because the downloader integration and Tonie library use full-JDK APIs.
+
+To build just the browser artifact:
+
+```powershell
+.\mvnw.cmd package -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript
 ```
 
-Upload the audio of a YouTube video to a creative Tonie (the chapter title defaults to the video title):
+After changing the frontend, run `cn1:backend-webapp` again, then close all app
+tabs and reopen it so Codename One's cached browser bundle can update. Restart the backend
+after a backend change. Maven resolves Codename One releases from its official
+repository, alongside ordinary dependencies from Maven Central.
 
-```bash
-jbang TonieUpload.java --tonie "Bunny" "https://www.youtube.com/watch?v=..."
+## Add a story
+
+1. Select a Creative Tonie on **Tonies**, then choose **Add from library** or
+   **Add from YouTube**. You can also choose audio first using the top-level pages.
+2. For YouTube, paste one video link and select **Preview video**. Check its title,
+   channel, thumbnail, and duration. Playlists/live streams are not supported.
+   Choose **Download to library** to save without uploading, or **Choose a Tonie**
+   to upload; YouTube downloads are always retained in the library.
+3. Review the Tonie's chapters and capacity, choose an insertion position (append
+   is the default), optionally edit the title, and confirm the upload.
+
+The Tonies page also lets you delete a selected chapter after confirmation. Other
+chapters remain in order. Progress shows download, conversion, saving, uploading,
+committing, and verification as applicable; percentages appear only where measured.
+
+Existing chapters are preserved. If their order changes before your upload,
+refresh the Tonies and review the position again. Completion means the upload and
+chapter order were verified, **not** that the physical Toniebox has already synced.
+Tonie may still need time to transcode the audio.
+If a chapter deletion has an uncertain outcome, refresh and check the Tonie before
+retrying. Simultaneous edits from outside this app cannot be prevented atomically.
+
+Use **Library** to search, listen to, upload, or delete saved MP3s. **Import an MP3**
+copies an existing file from your browser into the backend's library. The server
+verifies its MP3 container, audio codec, and duration rather than trusting its extension. Deleting
+a library file never deletes chapters already uploaded to a Tonie. Sort the library
+by recently added or title. New YouTube downloads save the creator and thumbnail
+locally when available; older entries and imported MP3s use fallback artwork.
+If artwork cannot be saved, the audio is retained and the job displays a warning.
+Finished activity can be dismissed from the page.
+
+## Storage and recovery
+
+MP3s, library metadata, recent job state, and `tonie-credentials.json` live in `backend\data` by default,
+outside Maven's build directories. Set `STORYBOOK_DATA` to an absolute directory
+to choose another location. Back up the entire directory while the backend is
+stopped. Files are retained until explicitly deleted; `mvn clean` does not remove them.
+The credential file contains the username and password in **plaintext**. It is
+created owner-only on POSIX filesystems; on Windows it inherits the data directory's
+permissions, so restrict that directory to your account. Backups contain the
+credentials too. Environment variables `TONIE_USERNAME` and `TONIE_PASSWORD` are
+not used or imported.
+
+One backend can open a given library at a time; a second instance refuses to start
+rather than interrupting the first instance's work. One audio job runs at a time.
+Completed downloads remain in the library even if
+uploading fails, so a later retry can use the saved MP3 without downloading again.
+A browser refresh reconnects to job status. A backend restart interrupts an
+unfinished job; it does not automatically retry potentially completed remote
+uploads. **Check the Tonie's chapters before retrying an upload/commit error.**
+
+Partial working files are cleaned at startup. An MP3 left without a metadata row
+after a crash is preserved in the data directory's `recovery` folder and can be
+imported again. Startup reports a missing indexed MP3 instead of silently dropping
+it from the library.
+
+This is a single-household localhost application. It has Host/Origin checks and
+mutation request tokens, but no user login. Do not expose it through port
+forwarding, a public proxy, or a LAN interface. It does not expose backend
+development/MCP management endpoints.
+
+Only download or upload material you are authorized to use.
+
+## Verification
+
+```powershell
+.\mvnw.cmd -Dcodename1.platform=backend test
+.\mvnw.cmd package -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript
 ```
 
-`--tonie` accepts the name (case-insensitive) or id of the creative Tonie and can be left out if you only have one.
-Use `--title "My title"` to set a different chapter title, and `--help` for all options.
+Backend tests exercise persistence/recovery, URL and MP3 validation, process
+failures, insertion and capacity checks, job concurrency, and localhost request
+protections. The real-media validation test requires ffmpeg/ffprobe.
 
-The script can also be run directly on Linux/macOS with `./TonieUpload.java ...`.
+An explicit **test-only** browser fixture can exercise the UI without credentials:
+
+```powershell
+.\mvnw.cmd -pl backend -Dcodename1.platform=backend test-compile `
+  org.codehaus.mojo:exec-maven-plugin:3.5.0:java `
+  -Dexec.mainClass=dev.teggr.storybook.server.BrowserFixture -Dexec.classpathScope=test
+```
+
+It serves http://localhost:18080/ after building/staging the frontend as above.
+All fixture stories/characters are labelled `TEST`; YouTube work and Tonie uploads
+are simulated. It uses separate throwaway data under the backend build directory.
+The fixture is not included in the production backend artifact. A fixture pass
+does not establish that a real Tonie account upload succeeds.
+
+The original JBang CLI has been replaced by this application.

@@ -1,0 +1,7 @@
+**/target/
+data/
+backend/data/
+.env
+*.local.properties
+.idea/
+*.log

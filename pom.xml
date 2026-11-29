@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>dev.teggr.storybook</groupId>
+  <artifactId>storybook</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>Storybook uploader</name>
+  <modules><module>shared</module></modules>
+  <properties>
+    <cn1.version>7.0.283</cn1.version>
+    <cn1.plugin.version>${cn1.version}</cn1.plugin.version>
+    <cn1app.name>storybook</cn1app.name>
+    <maven.compiler.source>17</maven.compiler.source>
+    <maven.compiler.target>17</maven.compiler.target>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <repositories>
+    <repository><id>codenameone</id><url>https://repo.codenameone.com/maven2</url></repository>
+  </repositories>
+  <pluginRepositories>
+    <pluginRepository><id>codenameone</id><url>https://repo.codenameone.com/maven2</url></pluginRepository>
+  </pluginRepositories>
+  <build><pluginManagement><plugins>
+    <plugin><groupId>com.codenameone</groupId><artifactId>codenameone-maven-plugin</artifactId><version>${cn1.version}</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version></plugin>
+  </plugins></pluginManagement></build>
+  <profiles>
+    <profile><id>web</id><activation><property><name>codename1.platform</name><value>javascript</value></property></activation>
+      <modules><module>common</module><module>javascript</module></modules>
+    </profile>
+    <profile><id>backend</id><activation><property><name>codename1.platform</name><value>backend</value></property></activation>
+      <modules><module>backend</module></modules>
+    </profile>
+    <profile><id>simulator</id><activation><activeByDefault>true</activeByDefault></activation>
+      <modules><module>common</module></modules>
+    </profile>
+  </profiles>
+</project>
