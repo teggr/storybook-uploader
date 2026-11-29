@@ -1,5 +1,6 @@
 package dev.teggr.storybook.server;
 
+import dev.teggr.storybook.ApiContracts.PreviewView;
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -23,9 +24,8 @@ class MediaTools {
     });
 
     record Preview(String id, String url, String title, String creator, double duration) {
-        Map<String, Object> view() {
-            return Map.of("id", id, "url", url, "title", title, "creator", creator,
-                    "duration", duration, "thumbnail", "/api/thumbnail?id=" + id);
+        PreviewView view() {
+            return new PreviewView(id, url, title, creator, duration, "/api/thumbnail?id=" + id);
         }
     }
     interface Progress { void update(String stage, int percent); }

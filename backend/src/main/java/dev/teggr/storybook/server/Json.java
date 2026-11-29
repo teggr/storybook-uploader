@@ -18,8 +18,7 @@ final class Json {
         Object value = map.get(key);
         return value instanceof String ? (String) value : "";
     }
-    static int integer(Map<String, Object> map, String key) {
-        Object value = map.get(key);
+    static int integer(Object value, String key) {
         if (!(value instanceof Number n) || n.doubleValue() != n.intValue())
             throw new Problem(400, key + " must be a whole number.");
         return n.intValue();
