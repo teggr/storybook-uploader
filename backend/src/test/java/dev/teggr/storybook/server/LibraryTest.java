@@ -112,4 +112,23 @@ class LibraryTest {
             assertEquals("INTERRUPTED", lib.jobs().get(0).get("stage"));
         }
     }
+    @Test void restoresFilesWhenMetadataWritesFail() throws Exception {
+        try (Library lib = new Library(root);
+             var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
+             var statement = db.createStatement()) {
+            statement.execute("CREATE TRIGGER reject_insert BEFORE INSERT ON audio BEGIN SELECT RAISE(FAIL, 'reject insert'); END");
+            Path incoming = Files.writeString(lib.staging.resolve("incoming.mp3"), "audio");
+            assertThrows(java.io.IOException.class, () -> lib.publish(incoming, "Story", 1, "import"));
+            assertTrue(lib.list("").isEmpty());
+            try (var files = Files.list(root)) {
+                assertTrue(files.noneMatch(path -> path.toString().endsWith(".mp3")));
+            }
+            statement.execute("DROP TRIGGER reject_insert");
+            var item = lib.publish(Files.writeString(lib.staging.resolve("saved.mp3"), "saved"), "Story", 1, "import");
+            statement.execute("CREATE TRIGGER reject_delete BEFORE DELETE ON audio BEGIN SELECT RAISE(FAIL, 'reject delete'); END");
+            assertThrows(java.io.IOException.class, () -> lib.delete(item.id()));
+            assertEquals("saved", Files.readString(lib.file(item.id())));
+            assertEquals(item.id(), lib.get(item.id()).id());
+        }
+    }
 }

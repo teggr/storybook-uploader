@@ -1,5 +1,7 @@
 package dev.teggr.storybook.server;
 
+import com.codename1.backend.DataAccessException;
+import dev.teggr.storybook.ApiContracts.JobRequest;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -17,44 +19,48 @@ final class Jobs implements AutoCloseable {
         this.library = library; this.media = media; this.tonies = tonies;
     }
     synchronized boolean busy() { return active.get() != null; }
-    synchronized Map<String, Object> start(Map<String, Object> request) throws Exception {
+    synchronized Map<String, Object> start(JobRequest request) throws Exception {
         if (busy()) throw new Problem(409, "Another audio job is active. Wait for it to finish.");
-        String url = Json.text(request, "url"), audioId = Json.text(request, "audioId");
-        String mode = Json.text(request, "mode");
+        String url = text(request.url()), audioId = text(request.audioId());
+        String mode = text(request.mode());
         if (mode.isBlank()) mode = "upload";
         if (!Set.of("upload", "library").contains(mode)) throw new Problem(400, "Invalid job mode.");
         if (url.isBlank() == audioId.isBlank()) throw new Problem(400, "Choose a YouTube video or a library item.");
         if (mode.equals("library") && url.isBlank()) throw new Problem(400, "Choose a YouTube video to download.");
         if (!url.isBlank()) MediaTools.videoId(url); else library.get(audioId);
-        String title = Json.text(request, "title").trim();
+        String title = text(request.title()).trim();
         if (title.isBlank() || title.length() > 200) throw new Problem(400, "Enter a chapter title of 1-200 characters.");
-        if (mode.equals("upload") && (Json.text(request, "tonie").isBlank() || Json.text(request, "revision").isBlank()))
+        if (mode.equals("upload") && (text(request.tonie()).isBlank() || text(request.revision()).isBlank()))
             throw new Problem(400, "Select a Creative Tonie and review its chapter order.");
-        int position = mode.equals("upload") ? Json.integer(request, "position") : 0;
+        int position = mode.equals("upload") ? position(request) : 0;
         if (position < 0) throw new Problem(400, "Choose a valid insertion position.");
         Map<String, Object> job = new LinkedHashMap<>();
         job.put("id", UUID.randomUUID().toString()); job.put("title", title); job.put("stage", "QUEUED");
         job.put("mode", mode);
         job.put("percent", -1); job.put("created", java.time.Instant.now().toString());
         job.put("audioId", audioId); job.put("error", "");
-        job.put("tonie", Json.text(request, "tonie")); job.put("position", position);
-        job.put("revision", Json.text(request, "revision")); job.put("url", url);
+        job.put("tonie", text(request.tonie())); job.put("position", position);
+        job.put("revision", text(request.revision())); job.put("url", url);
         library.saveJob(job);
         active.set(job);
-        Map<String, Object> immutableRequest = new LinkedHashMap<>(request);
-        immutableRequest.put("mode", mode);
+        JobRequest immutableRequest = new JobRequest(url, audioId, mode, title, text(request.tonie()),
+                text(request.revision()), position);
         executor.submit(() -> execute(immutableRequest));
         return new LinkedHashMap<>(job);
     }
-    private void execute(Map<String, Object> request) {
+    private static String text(String value) { return Objects.toString(value, ""); }
+    private static int position(JobRequest request) {
+        return Json.integer(request.position(), "position");
+    }
+    private void execute(JobRequest request) {
         Path staging = null;
         try {
             Library.Audio audio;
-            String title = Json.text(request, "title").trim();
-            boolean upload = "upload".equals(Json.text(request, "mode"));
-            if (!Json.text(request, "url").isBlank()) {
+            String title = request.title();
+            boolean upload = "upload".equals(request.mode());
+            if (!request.url().isBlank()) {
                 update("PREVIEWING", -1);
-                MediaTools.Preview preview = media.preview(Json.text(request, "url"));
+                MediaTools.Preview preview = media.preview(request.url());
                 if (upload) checkCapacity(request, preview.duration());
                 staging = Files.createTempDirectory(library.staging, "download-");
                 Path mp3 = media.download(preview, staging, this::update);
@@ -63,17 +69,17 @@ final class Jobs implements AutoCloseable {
                 audio = library.publish(mp3, preview.title(), duration, preview.url(), preview.creator());
                 synchronized (this) { active.get().put("audioId", audio.id()); library.saveJob(active.get()); }
                 try { library.saveArtwork(audio.id(), media.thumbnail(preview.id())); }
-                catch (java.io.IOException | java.sql.SQLException e) {
+                catch (java.io.IOException e) {
                     System.err.println("Could not save video artwork: " + e.getClass().getSimpleName());
                     synchronized (this) {
                         active.get().put("warning", "Artwork could not be saved; this story will use a fallback image.");
                         library.saveJob(active.get());
                     }
                 }
-            } else audio = library.get(Json.text(request, "audioId"));
+            } else audio = library.get(request.audioId());
             if (upload) {
                 checkCapacity(request, audio.duration());
-                tonies.upload(Json.text(request, "tonie"), Json.text(request, "revision"), Json.integer(request, "position"),
+                tonies.upload(request.tonie(), request.revision(), position(request),
                         title, library.file(audio.id()), audio.duration(), this::update);
             }
             update("COMPLETE", 100);
@@ -84,7 +90,7 @@ final class Jobs implements AutoCloseable {
                 if (job != null) {
                     String stage = Json.text(job, "stage");
                     boolean remote = Set.of("UPLOADING", "COMMITTING", "VERIFYING").contains(stage);
-                    job.put("error", (e instanceof Problem || e instanceof java.io.IOException
+                    job.put("error", (e instanceof Problem || e instanceof java.io.IOException && !(e instanceof DataAccessException)
                             ? Objects.toString(e.getMessage(), "The operation failed.") : "The operation failed. Check the backend log.")
                             + (remote ? " Check the Tonie's chapters before retrying; the remote outcome may be uncertain." : ""));
                 }
@@ -98,12 +104,12 @@ final class Jobs implements AutoCloseable {
             active.set(null);
         }
     }
-    private void checkCapacity(Map<String, Object> r, double duration) throws Exception {
-        Map<String, Object> t = tonies.destination(Json.text(r, "tonie"));
-        if (!Json.text(t, "revision").equals(Json.text(r, "revision"))) throw new Problem(409, "The Tonie's chapters changed. Refresh and review.");
+    private void checkCapacity(JobRequest r, double duration) throws Exception {
+        Map<String, Object> t = tonies.destination(r.tonie());
+        if (!Json.text(t, "revision").equals(r.revision())) throw new Problem(409, "The Tonie's chapters changed. Refresh and review.");
         if (((Number) t.get("slots")).intValue() <= 0 || duration > ((Number) t.get("remaining")).doubleValue())
             throw new Problem(409, "This Tonie does not have enough chapter or audio capacity.");
-        if (Json.integer(r, "position") > ((List<?>) t.get("chapters")).size())
+        if (position(r) > ((List<?>) t.get("chapters")).size())
             throw new Problem(409, "The selected position is no longer valid.");
     }
     synchronized void update(String stage, int percent) {

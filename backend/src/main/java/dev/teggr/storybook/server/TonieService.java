@@ -10,6 +10,8 @@ import rocks.voss.toniebox.beans.toniebox.*;
 
 class TonieService {
     private Credentials credentials;
+    TonieService() {}
+    TonieService(Credentials credentials) { this.credentials = credentials; }
     void setCredentials(Credentials credentials) { this.credentials = credentials; }
     List<Map<String, Object>> list() throws Exception {
         return connected(handler -> {

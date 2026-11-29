@@ -19,7 +19,7 @@ executable paths. Library playback/listing does not need yt-dlp or Tonie credent
 From the repository root in PowerShell:
 
 ```powershell
-.\mvnw.cmd -pl backend -am -Dcodename1.platform=backend package cn1:backend-webapp cn1:backend
+.\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' package cn1:backend-webapp cn1:backend
 ```
 
 Open **http://localhost:8080/** and enter your Tonie credentials when prompted.
@@ -37,20 +37,73 @@ disk storage rather than loading the entire MP3 into memory. `PORT` overrides 80
 The frontend is real Codename One Java/CSS, compiled locally to JavaScript. No
 Codename One cloud-build account is required. Its small browser-native bridge
 handles only the browser file chooser/import transport and audio playback.
-The backend uses Codename One's HTTP server and Maven goals, **not Spring Boot**.
-It intentionally requires a JVM: `cn1:backend-package` native binaries are not
-supported because the downloader integration and Tonie library use full-JDK APIs.
+The backend uses Codename One's generated controllers, dependency injection,
+request validation, security filters, and `DataSource`, **not Spring Boot**.
+The library opens its SQLite datasource after acquiring its data-directory lock
+and retains the existing recovery behavior.
+
+The backend intentionally requires a JVM and SQLite JDBC; `cn1:backend-package`
+native binaries are not supported. The single job worker and JDK process-tree
+cleanup are retained because, in the pinned Codename One version, the portable
+task and process APIs do not provide the interruption and descendant termination
+needed for safe shutdown.
 
 To build just the browser artifact:
 
 ```powershell
-.\mvnw.cmd package -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript
+.\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
 ```
 
 After changing the frontend, run `cn1:backend-webapp` again, then close all app
 tabs and reopen it so Codename One's cached browser bundle can update. Restart the backend
 after a backend change. Maven resolves Codename One releases from its official
 repository, alongside ordinary dependencies from Maven Central.
+
+## Docker image
+
+With Docker running in Linux-container mode, build the installed application:
+
+```powershell
+.\mvnw.cmd -Pdocker package
+```
+
+This opt-in Maven profile builds `teggr/storybook-uploader:1.0-SNAPSHOT` through
+the Fabric8 Docker Maven plugin. The multi-stage build compiles the backend and
+browser bundle; the runtime contains Java 17, ffmpeg/ffprobe, yt-dlp, and Deno
+for YouTube's JavaScript challenges. It does not start containers or push images.
+Override the image name with `'-Ddocker.image=your-registry/storybook:your-tag'`.
+Normal Maven builds do not require Docker.
+
+Mount a host directory at **`/data`** to keep all MP3s, SQLite metadata (including
+WAL files), jobs, credentials, staging, and recovery files outside the container:
+
+```powershell
+$data = New-Item -ItemType Directory -Force .\data
+docker run -d --name storybook --stop-timeout 30 `
+  -p 127.0.0.1:8080:8080 `
+  --mount "type=bind,source=$($data.FullName),target=/data" `
+  teggr/storybook-uploader:1.0-SNAPSHOT
+```
+
+Open http://localhost:8080/. To reuse a desktop library, mount its `backend\data`
+directory instead. The image runs as UID/GID **10001:10001**; on Linux,
+make the host directory writable by that user (for example `chown 10001:10001`
+and `chmod 700` on that directory). A Docker named volume mounted at `/data`
+is also supported and inherits the image's directory ownership. Mount the whole
+directory, not just `library.db`, and use only one container per data directory.
+Stop the container before backing up or modifying its files. Credentials remain
+plaintext, so protect the host directory and its backups.
+
+The container listens on `0.0.0.0` internally with explicit
+`STORYBOOK_CONTAINER=true`; desktop runs still require loopback. Host, Origin,
+and mutation-token checks remain enabled. Publish on host **127.0.0.1** as shown,
+not on all interfaces. If choosing another port, set `PORT` and use that same
+port on both sides of the mapping. This image does not add remote login or
+reverse-proxy access; those require a separate access configuration.
+
+Application data and local settings are excluded from both Docker CLI and Maven
+build contexts. The image does not contain your existing library or credentials.
+The Maven tests in Verification below remain separate from the image build.
 
 ## Add a story
 
@@ -118,8 +171,8 @@ Only download or upload material you are authorized to use.
 ## Verification
 
 ```powershell
-.\mvnw.cmd -Dcodename1.platform=backend test
-.\mvnw.cmd package -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript
+.\mvnw.cmd '-Dcodename1.platform=backend' test
+.\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
 ```
 
 Backend tests exercise persistence/recovery, URL and MP3 validation, process
@@ -129,9 +182,10 @@ protections. The real-media validation test requires ffmpeg/ffprobe.
 An explicit **test-only** browser fixture can exercise the UI without credentials:
 
 ```powershell
-.\mvnw.cmd -pl backend -Dcodename1.platform=backend test-compile `
+.\mvnw.cmd -pl shared -am '-Dcodename1.platform=backend' '-DskipTests=true' install
+.\mvnw.cmd -pl backend '-Dcodename1.platform=backend' test-compile `
   org.codehaus.mojo:exec-maven-plugin:3.5.0:java `
-  -Dexec.mainClass=dev.teggr.storybook.server.BrowserFixture -Dexec.classpathScope=test
+  '-Dexec.mainClass=dev.teggr.storybook.server.BrowserFixture' '-Dexec.classpathScope=test'
 ```
 
 It serves http://localhost:18080/ after building/staging the frontend as above.

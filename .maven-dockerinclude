@@ -1,0 +1,14 @@
+Dockerfile
+pom.xml
+mvnw
+.mvn/wrapper/maven-wrapper.properties
+shared/pom.xml
+shared/src/**
+backend/pom.xml
+backend/application.properties
+backend/src/**
+common/pom.xml
+common/codenameone_settings.properties
+common/src/**
+javascript/pom.xml
+javascript/src/**
