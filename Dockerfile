@@ -7,8 +7,10 @@ COPY backend backend
 COPY common common
 COPY javascript javascript
 RUN sed -i 's/\r$//' mvnw && \
+    sh ./mvnw -B -ntp -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript \
+    -DskipTests=true package && \
     sh ./mvnw -B -ntp -pl backend -am -Dcodename1.platform=backend \
-    -Pcontainer-runtime -DskipTests=true package cn1:backend-webapp
+    -Pdistribution -DskipTests=true package
 
 FROM eclipse-temurin:17-jre-noble
 ARG YT_DLP_VERSION=2026.11.23
@@ -38,17 +40,11 @@ RUN set -eu; \
 
 WORKDIR /app
 COPY --from=build /src/backend/target/storybook-backend-*.jar /app/app.jar
-COPY --from=build /src/backend/target/lib /app/lib
-COPY --from=build /src/backend/target/webapp /app/webapp
-COPY --from=build /src/backend/application.properties /app/application.properties
 ENV STORYBOOK_DATA=/data \
     STORYBOOK_CONTAINER=true \
-    CN1_SERVER_ADDRESS=0.0.0.0 \
-    CN1_WEBAPP_ROOT=/app/webapp \
-    PORT=8080 \
-    CN1_HTTP_MAX_SPOOLED_BODY_MB=251 \
-    CN1_HTTP_MAX_UPLOAD_MB=251
+    SERVER_ADDRESS=0.0.0.0 \
+    PORT=8080
 VOLUME ["/data"]
 EXPOSE 8080
 USER 10001:10001
-ENTRYPOINT ["java", "-Djava.awt.headless=true", "-cp", "/app/app.jar:/app/lib/*", "dev.teggr.storybook.server.Launcher"]
+ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "/app/app.jar"]

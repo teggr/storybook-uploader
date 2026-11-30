@@ -1,69 +1,101 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.HttpServer;
-import com.codename1.backend.StaticFiles;
-import com.codename1.backend.web.ControllerHooks;
-import com.codename1.backend.web.ExceptionResolver;
-import com.codename1.backend.web.HandlerInterceptor;
-import dev.teggr.storybook.Protocol;
-import java.io.IOException;
-import java.nio.file.Files;
+import java.net.URI;
 import java.nio.file.Path;
+import java.util.Map;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
-final class FixtureServer implements AutoCloseable, HttpServer.Handler {
-    private final Library library;
-    private final Jobs jobs;
-    private final LocalSecurity security;
-    private final HttpServer.Handler[] routes;
-    private final HttpServer.Handler assets;
-    private final Errors errors = new Errors();
+final class FixtureServer implements AutoCloseable {
+    private final Map<String, Object> properties;
+    private final MediaTools media;
+    private final TonieService tonies;
     private final int port;
-    private HttpServer server;
+    private ConfigurableApplicationContext context;
+    private MockMvc mvc;
 
-    FixtureServer(Path data, Path web, int port, MediaTools media, TonieService tonies) throws Exception {
+    FixtureServer(Path data, Path web, int port, MediaTools media, TonieService tonies) {
         this.port = port;
-        library = new Library(data);
-        Credentials credentials = new Credentials(library.root);
-        tonies.setCredentials(credentials);
-        jobs = new Jobs(library, media, tonies);
-        security = new LocalSecurity(port, web);
-        var hooks = new ControllerHooks(new HandlerInterceptor[] {new RequestBodies(jobs)}, new ExceptionResolver[0]);
-        routes = new HttpServer.Handler[] {
-                new ConfigControllerRouter(new ConfigController(credentials, jobs, security), hooks),
-                new YouTubeControllerRouter(new YouTubeController(media), hooks),
-                new TonieControllerRouter(new TonieController(tonies, jobs), hooks),
-                new JobsControllerRouter(new JobsController(jobs), hooks),
-                new LibraryControllerRouter(new LibraryController(library, media, jobs))
-        };
-        assets = Files.isRegularFile(web.resolve("index.html"))
-                ? new StaticFiles(web.toAbsolutePath().toString(), "/", "index.html", "no-cache")
-                : request -> HttpServer.Response.text(503, "Build the web application with cn1:backend-webapp, then restart the backend.");
-    }
-
-    void start() throws IOException {
-        server = HttpServer.start("127.0.0.1", port, 64, 8, this);
-    }
-
-    @Override
-    public HttpServer.Response handle(HttpServer.Request request) {
+        this.media = media;
+        this.tonies = tonies;
+        properties = Map.of("storybook.data", data.toAbsolutePath().toString(),
+                "storybook.web-root", web.toAbsolutePath().toString(), "server.port", port,
+                "server.address", "127.0.0.1", "spring.main.banner-mode", "off");
+        var mock = new AnnotationConfigWebApplicationContext();
+        mock.setServletContext(new MockServletContext());
+        mock.getEnvironment().getPropertySources().addFirst(new MapPropertySource("fixture", properties));
+        supply(mock);
+        mock.register(FixtureConfiguration.class);
         try {
-            return security.doFilter(request, incoming -> {
-                for (HttpServer.Handler route : routes) {
-                    HttpServer.Response response = route.handle(incoming);
-                    if (response != null) return response;
-                }
-                if (incoming.getTarget().startsWith(Protocol.API)) throw new Problem(404, "Not found.");
-                return assets.handle(incoming);
-            });
-        } catch (Exception error) {
-            return errors.response(error);
+            mock.refresh();
+            context = mock;
+            tonies.setCredentials(context.getBean(Credentials.class));
+            mvc = MockMvcBuilders.webAppContextSetup(mock).apply(springSecurity()).build();
+        } catch (RuntimeException error) {
+            mock.close();
+            throw error;
         }
     }
 
-    @Override
-    public void close() throws Exception {
-        if (server != null) server.stop();
-        jobs.close();
-        library.close();
+    private void supply(ConfigurableApplicationContext app) {
+        app.addBeanFactoryPostProcessor(factory -> {
+            factory.registerSingleton("media", media);
+            factory.registerSingleton("tonies", tonies);
+        });
     }
+
+    void start() {
+        context.close();
+        var app = new SpringApplication(FixtureConfiguration.class);
+        app.setDefaultProperties(properties);
+        app.addInitializers(this::supply);
+        context = app.run();
+        tonies.setCredentials(context.getBean(Credentials.class));
+    }
+
+    Response handle(Request request) throws Exception {
+        var builder = MockMvcRequestBuilders.request(request.method, URI.create(request.target)).content(request.body);
+        request.headers.forEach(builder::header);
+        builder.with(incoming -> { incoming.setLocalPort(port); return incoming; });
+        var result = mvc.perform(builder).andReturn();
+        if (result.getRequest().isAsyncStarted()) {
+            result.getAsyncResult(5000);
+            result = mvc.perform(MockMvcRequestBuilders.asyncDispatch(result)).andReturn();
+        }
+        return new Response(result.getResponse());
+    }
+
+    public void close() { context.close(); }
+
+    record Request(String method, String target, Map<String, String> headers, byte[] body) {
+        static Request of(String method, String target, Map<String, String> headers, byte[] body) {
+            return new Request(method, target, headers, body);
+        }
+    }
+
+    record Response(MockHttpServletResponse response) {
+        int getStatus() { return response.getStatus(); }
+        byte[] getBody() { return response.getContentAsByteArray(); }
+        String getHeader(String name) { return response.getHeader(name); }
+    }
+
+    @TestConfiguration
+    @EnableAutoConfiguration(exclude = UserDetailsServiceAutoConfiguration.class)
+    @Import({Services.class, AppSettings.class, LocalSecurity.class, RequestBodies.class,
+            SecurityConfiguration.class, WebConfiguration.class, Errors.class,
+            ConfigController.class, YouTubeController.class, TonieController.class,
+            JobsController.class, LibraryController.class, WebController.class})
+    static class FixtureConfiguration {}
 }

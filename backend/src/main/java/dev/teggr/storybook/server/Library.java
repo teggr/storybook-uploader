@@ -1,6 +1,5 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.DataSource;
 import dev.teggr.storybook.ApiContracts.AudioView;
 import java.io.*;
 import java.nio.channels.FileChannel;
@@ -9,7 +8,7 @@ import java.nio.file.*;
 import java.util.*;
 
 final class Library implements AutoCloseable {
-    private final DataSource db;
+    private final Sqlite db;
     private final FileChannel directoryLock;
     final Path root, staging;
     record Audio(String id, String title, double duration, long bytes, String created, String source, String creator, boolean artwork) {
@@ -23,14 +22,14 @@ final class Library implements AutoCloseable {
         staging = this.root.resolve("staging");
         Files.createDirectories(staging);
         directoryLock = FileChannel.open(this.root.resolve(".library.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        DataSource connection = null;
+        Sqlite connection = null;
         try {
             try {
                 if (directoryLock.tryLock() == null) throw new IOException("This audio library is already open in another backend.");
             } catch (OverlappingFileLockException e) {
                 throw new IOException("This audio library is already open in another backend.", e);
             }
-            connection = DataSource.open(this.root.resolve("library.db").toString(), 1);
+            connection = new Sqlite(this.root.resolve("library.db").toString());
             db = connection;
             initialize();
         } catch (Exception e) {

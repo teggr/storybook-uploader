@@ -5,7 +5,6 @@ mvnw
 shared/pom.xml
 shared/src/**
 backend/pom.xml
-backend/application.properties
 backend/src/**
 common/pom.xml
 common/codenameone_settings.properties

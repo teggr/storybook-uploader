@@ -1,6 +1,5 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.DataAccessException;
 import dev.teggr.storybook.ApiContracts.JobRequest;
 import java.nio.file.*;
 import java.util.*;
@@ -90,7 +89,7 @@ final class Jobs implements AutoCloseable {
                 if (job != null) {
                     String stage = Json.text(job, "stage");
                     boolean remote = Set.of("UPLOADING", "COMMITTING", "VERIFYING").contains(stage);
-                    job.put("error", (e instanceof Problem || e instanceof java.io.IOException && !(e instanceof DataAccessException)
+                    job.put("error", (e instanceof Problem || e instanceof java.io.IOException && !(e instanceof Sqlite.Failure)
                             ? Objects.toString(e.getMessage(), "The operation failed.") : "The operation failed. Check the backend log.")
                             + (remote ? " Check the Tonie's chapters before retrying; the remote outcome may be uncertain." : ""));
                 }

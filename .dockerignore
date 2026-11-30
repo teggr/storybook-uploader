@@ -11,7 +11,6 @@
 !shared/src/**
 !backend/
 !backend/pom.xml
-!backend/application.properties
 !backend/src/
 !backend/src/**
 !common/

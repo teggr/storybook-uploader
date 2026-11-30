@@ -1,13 +1,12 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.HttpServer;
-import com.codename1.backend.annotations.GetMapping;
-import com.codename1.backend.annotations.PostMapping;
-import com.codename1.backend.annotations.RequestBody;
-import com.codename1.backend.annotations.RestController;
-import com.codename1.backend.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import jakarta.validation.Valid;
 import dev.teggr.storybook.ApiContracts.AppConfig;
-import dev.teggr.storybook.ApiContracts.CredentialsRequest;
 import java.util.Map;
 
 @RestController
@@ -28,7 +27,7 @@ public class ConfigController {
     }
 
     @PostMapping("/api/credentials")
-    public HttpServer.Response saveCredentials(@Valid @RequestBody CredentialsRequest request) throws Exception {
+    public ResponseEntity<String> saveCredentials(@Valid @RequestBody Requests.Credentials request) throws Exception {
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before changing credentials.");
             credentials.save(request.username(), request.password());
