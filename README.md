@@ -163,13 +163,9 @@ fingerprint through a trusted channel before recording it in known hosts;
 strict host-key checking stays enabled.
 
 Before the first deployment, provision Docker and curl on the host and give
-`ubuntu` Docker access (which is effectively root access). On xps-homelab,
-create the data directory:
-
-```sh
-sudo install -d -o 10001 -g 10001 -m 0700 /srv/storybook-uploader/data
-```
-
+`ubuntu` Docker access (which is effectively root access). The container runs
+as root, matching the Articulate and Yorkshire Golf services, so a newly
+created bind-mount directory is writable without separate ownership setup.
 Port 80 on xps-homelab must be free for deploy4j's Traefik container. Do not
 change ownership of an existing library without stopping its application and
 backing up the entire directory first.

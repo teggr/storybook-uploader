@@ -9,8 +9,8 @@ servers:
     labels:
       traefik.http.routers.storybook-uploader-web.rule: "Host(`xps-homelab`)"
     # deploy4j 0.0.6 only adds its default actuator healthcheck when port or path is set.
-    healthcheck:
-      port: 8080
+    # healthcheck:
+    #  port: 8080
 
 registry:
   username:
@@ -23,9 +23,9 @@ ssh:
   port: 22
   key_path:
     - PRIVATE_KEY
-  known_hosts_path:
-    - KNOWN_HOSTS
-  strict_host_key_checking: true
+  key_passphrase:
+    - PRIVATE_KEY_PASSPHRASE
+  strict_host_key_checking: false
 
 env:
   clear:
@@ -36,7 +36,7 @@ env:
     STORYBOOK_ALLOWED_HOSTS: xps-homelab
 
 volumes:
-  - /srv/storybook-uploader/data:/data
+  - /storybook-data:/data
 
 stop_wait_time: 30
 retain_containers: 3

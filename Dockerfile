@@ -34,9 +34,7 @@ RUN set -eu; \
     sha256sum -c "$deno_asset.sha256sum"; \
     unzip -q "$deno_asset" -d /usr/local/bin; \
     rm -f yt-dlp SHA2-256SUMS "$deno_asset" "$deno_asset.sha256sum"; \
-    groupadd --gid 10001 storybook; \
-    useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin storybook; \
-    install -d -o 10001 -g 10001 -m 0700 /data
+    install -d -m 0700 /data
 
 WORKDIR /app
 COPY --from=build /src/backend/target/storybook-backend-*.jar /app/app.jar
@@ -46,5 +44,4 @@ ENV STORYBOOK_DATA=/data \
     PORT=8080
 VOLUME ["/data"]
 EXPOSE 8080
-USER 10001:10001
 ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "/app/app.jar"]
