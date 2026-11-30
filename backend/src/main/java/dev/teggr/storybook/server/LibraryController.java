@@ -18,6 +18,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import dev.teggr.storybook.ApiContracts.AudioList;
 import dev.teggr.storybook.ApiContracts.AudioView;
 import java.io.EOFException;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -25,6 +26,7 @@ import java.util.Objects;
 
 @RestController
 public class LibraryController {
+    private static final long MAX_ARTWORK_BYTES = 2_000_000;
     private final Library library;
     private final MediaTools media;
     private final Jobs jobs;
@@ -55,18 +57,56 @@ public class LibraryController {
             if (title.isBlank() || title.length() > 200) throw new Problem(400, "The file name must contain 1-200 characters.");
             Path dir = Files.createTempDirectory(library.staging, "import-");
             try {
-                Path mp3 = dir.resolve("audio.mp3");
-                try (var in = part.getInputStream(); var out = Files.newOutputStream(mp3)) {
-                    byte[] buffer = new byte[65536]; long size = 0; int n;
-                    while ((n = in.read(buffer)) != -1) {
-                        size += n;
-                        if (size > MediaTools.MAX_BYTES) throw new Problem(413, "MP3 files must be at most 250 MiB.");
-                        out.write(buffer, 0, n);
-                    }
-                }
+                Path mp3 = spool(part, dir);
                 return library.publish(mp3, title, media.probe(mp3), "import").view();
             } finally { MediaTools.clean(dir); }
         }
+    }
+
+    /** Adds an exported item with its original ID, created time, source, creator and artwork (see scripts/storybook-migrate.java). */
+    @PostMapping("/api/library/restore")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AudioView restoreAudio(@RequestParam(value = "id", required = false) String id,
+                                  @RequestParam(value = "title", required = false) String title,
+                                  @RequestParam(value = "created", required = false) String created,
+                                  @RequestParam(value = "source", required = false) String source,
+                                  @RequestParam(value = "creator", required = false) String creator,
+                                  @RequestPart(value = "file", required = false) MultipartFile part,
+                                  @RequestPart(value = "artwork", required = false) MultipartFile artwork)
+            throws Exception {
+        synchronized (jobs) {
+            if (jobs.busy()) throw new Problem(409, "Wait for the current job before restoring audio.");
+            if (part == null || part.getSize() == 0) throw new Problem(400, "Choose an MP3 file.");
+            if (part.getSize() > MediaTools.MAX_BYTES) throw new Problem(413, "MP3 files must be at most 250 MiB.");
+            if (id == null || title == null || created == null) throw new Problem(400, "Audio id, title and created time are required.");
+            library.file(id);
+            byte[] image = null;
+            if (artwork != null && artwork.getSize() > 0) {
+                if (artwork.getSize() > MAX_ARTWORK_BYTES) throw new Problem(413, "Artwork must be at most 2 MB.");
+                image = artwork.getBytes();
+                try { MediaTools.validateThumbnail(image); }
+                catch (IOException e) { throw new Problem(400, "Artwork must be a complete JPEG image."); }
+            }
+            Path dir = Files.createTempDirectory(library.staging, "restore-");
+            try {
+                Path mp3 = spool(part, dir);
+                return library.restore(mp3, id, title, media.probe(mp3), created,
+                        Objects.toString(source, ""), Objects.toString(creator, ""), image).view();
+            } finally { MediaTools.clean(dir); }
+        }
+    }
+
+    private static Path spool(MultipartFile part, Path dir) throws IOException {
+        Path mp3 = dir.resolve("audio.mp3");
+        try (var in = part.getInputStream(); var out = Files.newOutputStream(mp3)) {
+            byte[] buffer = new byte[65536]; long size = 0; int n;
+            while ((n = in.read(buffer)) != -1) {
+                size += n;
+                if (size > MediaTools.MAX_BYTES) throw new Problem(413, "MP3 files must be at most 250 MiB.");
+                out.write(buffer, 0, n);
+            }
+        }
+        return mp3;
     }
 
     @DeleteMapping("/api/library/{*id}")

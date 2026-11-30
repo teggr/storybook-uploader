@@ -206,6 +206,57 @@ class BackendIntegrationTest {
     }
 
     @Test
+    void restoreEndpointKeepsExportedIdentityAndRejectsUnsafeInput() throws Exception {
+        Path mp3 = root.resolve("restore-sample.mp3");
+        MediaTools.run(java.util.List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi",
+                "-i", "sine=frequency=440:duration=1", "-codec:a", "libmp3lame", mp3.toString()),
+                java.time.Duration.ofSeconds(20), line -> {});
+        var jpeg = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", jpeg);
+        String token = Json.text(Json.object(mvc.perform(get("/api/config").header("Host", "localhost:8080"))
+                .andReturn().getResponse().getContentAsString()), "token");
+        String id = java.util.UUID.randomUUID().toString();
+        var audio = new org.springframework.mock.web.MockMultipartFile("file", "audio.mp3", "audio/mpeg", Files.readAllBytes(mp3));
+        var art = new org.springframework.mock.web.MockMultipartFile("artwork", "artwork.jpg", "image/jpeg", jpeg.toByteArray());
+        var request = multipart("/api/library/restore").file(audio).file(art).header("Host", "localhost:8080")
+                .param("id", id).param("title", "Restored story").param("created", "2020-05-01T10:00:00Z")
+                .param("source", "https://youtu.be/abc").param("creator", "Creator");
+
+        assertEquals(403, mvc.perform(multipart("/api/library/restore").file(audio).header("Host", "localhost:8080")
+                .param("id", id).param("title", "No token").param("created", "2020-05-01T10:00:00Z"))
+                .andReturn().getResponse().getStatus());
+        MockHttpServletResponse created = mvc.perform(request.header("X-Storybook-Token", token)).andReturn().getResponse();
+        assertEquals(201, created.getStatus(), created.getContentAsString());
+        var view = Json.object(created.getContentAsString());
+        assertEquals(id, view.get("id"));
+        assertEquals("2020-05-01T10:00:00Z", view.get("created"));
+        assertEquals("https://youtu.be/abc", view.get("source"));
+        assertEquals("Creator", view.get("creator"));
+        assertEquals("/api/artwork/" + id, view.get("artwork"));
+        assertArrayEquals(jpeg.toByteArray(), mvc.perform(get("/api/artwork/" + id).header("Host", "localhost:8080"))
+                .andReturn().getResponse().getContentAsByteArray());
+
+        MockHttpServletResponse duplicate = mvc.perform(multipart("/api/library/restore").file(audio).header("Host", "localhost:8080")
+                .header("X-Storybook-Token", token).param("id", id).param("title", "Again").param("created", "2021-01-01T00:00:00Z"))
+                .andReturn().getResponse();
+        assertEquals(409, duplicate.getStatus());
+        assertTrue(Json.text(Json.object(duplicate.getContentAsString()), "error").contains("already in the library"));
+        assertEquals("Restored story", library.get(id).title());
+
+        assertEquals(400, mvc.perform(multipart("/api/library/restore").header("Host", "localhost:8080")
+                .header("X-Storybook-Token", token).param("id", java.util.UUID.randomUUID().toString())
+                .param("title", "No file").param("created", "2020-01-01T00:00:00Z")).andReturn().getResponse().getStatus());
+        assertEquals(400, mvc.perform(multipart("/api/library/restore").file(audio).header("Host", "localhost:8080")
+                .header("X-Storybook-Token", token).param("id", "not-a-uuid").param("title", "Bad id")
+                .param("created", "2020-01-01T00:00:00Z")).andReturn().getResponse().getStatus());
+        var badArt = new org.springframework.mock.web.MockMultipartFile("artwork", "artwork.jpg", "image/jpeg", new byte[] {1, 2, 3, 4});
+        assertEquals(400, mvc.perform(multipart("/api/library/restore").file(audio).file(badArt).header("Host", "localhost:8080")
+                .header("X-Storybook-Token", token).param("id", java.util.UUID.randomUUID().toString())
+                .param("title", "Bad art").param("created", "2020-01-01T00:00:00Z")).andReturn().getResponse().getStatus());
+        library.delete(id);
+    }
+
+    @Test
     void activeJobRejectsValidJsonBeforeTypedBinding() throws Exception {
         var item = library.publish(Files.writeString(library.staging.resolve("busy.mp3"), "audio"),
                 "Busy story", 12, "import");

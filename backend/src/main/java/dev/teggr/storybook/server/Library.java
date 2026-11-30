@@ -133,6 +133,30 @@ final class Library implements AutoCloseable {
         }
         return a;
     }
+    /** Adds an exported item with its original identity and metadata; an existing ID is never overwritten. */
+    synchronized Audio restore(Path mp3, String id, String title, double duration, String created, String source,
+                               String creator, byte[] artwork) throws Exception {
+        Path target = file(id);
+        if (title.isBlank() || title.length() > 200) throw new Problem(400, "Audio titles must contain 1-200 characters.");
+        if (created.isBlank() || created.length() > 64) throw new Problem(400, "The created timestamp must contain 1-64 characters.");
+        if (source.length() > 2048 || creator.length() > 512) throw new Problem(400, "The source or creator is too long.");
+        if (db.queryOne("SELECT 1 FROM audio WHERE id=?", new Object[] {id}) != null || Files.exists(target))
+            throw new Problem(409, "Audio " + id + " is already in the library.");
+        long bytes = Files.size(mp3);
+        Files.move(mp3, target, StandardCopyOption.ATOMIC_MOVE);
+        try {
+            if (artwork == null)
+                db.execute("INSERT INTO audio (id,title,duration,bytes,created,source,creator) VALUES (?,?,?,?,?,?,?)",
+                        new Object[] {id, title, duration, bytes, created, source, creator});
+            else
+                db.execute("INSERT INTO audio (id,title,duration,bytes,created,source,creator,artwork) VALUES (?,?,?,?,?,?,?,?)",
+                        new Object[] {id, title, duration, bytes, created, source, creator, artwork});
+        } catch (IOException e) {
+            try { Files.delete(target); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
+            throw e;
+        }
+        return new Audio(id, title, duration, bytes, created, source, creator, artwork != null);
+    }
     synchronized void saveArtwork(String id, byte[] bytes) throws IOException {
         file(id);
         if (db.execute("UPDATE audio SET artwork=? WHERE id=?", new Object[] {bytes, id}) != 1)
