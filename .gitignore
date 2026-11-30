@@ -1,6 +1,7 @@
 **/target/
 data/
 backend/data/
+storybook-export/
 .env
 .deploy4j/secrets*
 !.deploy4j/secrets.example

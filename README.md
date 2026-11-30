@@ -336,6 +336,35 @@ internet. It does not expose backend development/MCP management endpoints.
 
 Only download or upload material you are authorized to use.
 
+## Moving a library to the hosted service
+
+`scripts\StorybookMigrate.java` copies every story from one running service to another
+in two separate phases, using [JBang](https://www.jbang.dev/) and each service's HTTP API.
+Neither phase stops either service, and both can be repeated safely.
+
+| Phase | Command | Effect |
+| --- | --- | --- |
+| 1. Export | `jbang scripts\StorybookMigrate.java export http://localhost:8080 .\storybook-export` | Read-only against the source. Writes `audio\<id>.mp3`, `artwork\<id>.jpg` and `manifest.json` (titles, durations, created time, source URL, creator, SHA-256) to the export directory. Re-running only downloads what is missing. |
+| 2. Import | `jbang scripts\StorybookMigrate.java import http://xps-homelab .\storybook-export` | Verifies the export files, then restores each item to the target through `POST /api/library/restore` with its original ID and metadata. IDs the target already has are skipped, nothing is overwritten or deleted, and every item is checked on the target at the end. The exit code is non-zero if anything failed. |
+
+Add `--dry-run` to the import to list what would be imported without changing the target.
+`storybook-export\` is git-ignored; delete it once you are happy with the hosted copy.
+
+Suggested order:
+
+1. Release and deploy a version that includes the restore endpoint to xps-homelab
+   (see the release steps above), after backing up `/storybook-data` there.
+2. Export from the local service, then run the import with `--dry-run`, then the real import.
+3. Enter your Tonie username and password in the hosted application. They are **not**
+   exported, because the credential file is plaintext and is never exposed by the API.
+4. Compare the two libraries, then keep the local data directory as a backup.
+
+The target must not be running an audio job during the import (the script waits and retries).
+The import needs the target's `STORYBOOK_ALLOWED_HOSTS` to include the host name you use in the
+URL, as for the browser. Very large files go through the Traefik proxy; if it times out on a
+large upload, raise its read timeout or copy the data directory instead (stop the service, copy
+the MP3s and `library.db` with its `-wal`/`-shm` files, start it again).
+
 ## Verification
 
 ```powershell
@@ -378,3 +407,7 @@ For rollback, stop Spring Boot before starting the previous artifact/image.
 Retain the stopped-directory backup in case restoration is needed. An unfinished
 job is marked interrupted on restart; remote uploads are never retried
 automatically. Check Tonie chapters before retrying an uncertain upload.
+
+To copy a library to a different running service (for example from a local install to
+xps-homelab) use [Moving a library to the hosted service](#moving-a-library-to-the-hosted-service)
+instead of sharing a data directory.

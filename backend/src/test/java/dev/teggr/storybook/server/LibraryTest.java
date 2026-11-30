@@ -56,6 +56,49 @@ class LibraryTest {
             assertFalse(Files.exists(lib.file(id)));
         }
     }
+    @Test void restoresExportedItemsWithOriginalIdentityAndNeverOverwrites() throws Exception {
+        String id = UUID.randomUUID().toString(), plain = UUID.randomUUID().toString();
+        byte[] image = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xd9};
+        try (Library lib = new Library(root)) {
+            var item = lib.restore(Files.writeString(lib.staging.resolve("in.mp3"), "audio"), id, "Story", 12.5,
+                    "2020-05-01T10:00:00Z", "https://youtu.be/abc", "Creator", image);
+            assertEquals(id, item.id());
+            assertEquals(5, item.bytes());
+            assertTrue(item.artwork());
+            lib.restore(Files.writeString(lib.staging.resolve("plain.mp3"), "more"), plain, "Plain", 1,
+                    "2021-01-01T00:00:00Z", "import", "", null);
+            assertFalse(lib.get(plain).artwork());
+            assertEquals(List.of(plain, id), lib.list("").stream().map(Library.Audio::id).toList());
+            var duplicate = assertThrows(Problem.class, () -> lib.restore(
+                    Files.writeString(lib.staging.resolve("dup.mp3"), "other"), id, "Other", 1, "2022-01-01T00:00:00Z", "import", "", null));
+            assertEquals(409, duplicate.status);
+            assertEquals("audio", Files.readString(lib.file(id)));
+            assertEquals("Story", lib.get(id).title());
+            assertEquals(400, assertThrows(Problem.class, () -> lib.restore(
+                    Files.writeString(lib.staging.resolve("bad.mp3"), "x"), UUID.randomUUID().toString(), " ", 1, "2022-01-01T00:00:00Z", "import", "", null)).status);
+            assertEquals(400, assertThrows(Problem.class, () -> lib.restore(
+                    Files.writeString(lib.staging.resolve("bad2.mp3"), "x"), "../escape", "Title", 1, "2022-01-01T00:00:00Z", "import", "", null)).status);
+        }
+        try (Library lib = new Library(root)) {
+            var item = lib.get(id);
+            assertEquals("2020-05-01T10:00:00Z", item.created());
+            assertEquals("https://youtu.be/abc", item.source());
+            assertEquals("Creator", item.creator());
+            assertArrayEquals(image, lib.artwork(id));
+        }
+    }
+    @Test void restoreRemovesItsFileWhenMetadataWriteFails() throws Exception {
+        try (Library lib = new Library(root);
+             var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
+             var statement = db.createStatement()) {
+            statement.execute("CREATE TRIGGER reject_insert BEFORE INSERT ON audio BEGIN SELECT RAISE(FAIL, 'reject insert'); END");
+            String id = UUID.randomUUID().toString();
+            assertThrows(java.io.IOException.class, () -> lib.restore(
+                    Files.writeString(lib.staging.resolve("incoming.mp3"), "audio"), id, "Story", 1, "2020-01-01T00:00:00Z", "import", "", null));
+            assertFalse(Files.exists(lib.file(id)));
+            assertTrue(lib.list("").isEmpty());
+        }
+    }
     @Test void marksUncertainJobsInterruptedAndPreservesAudio() throws Exception {
         try (Library lib = new Library(root)) {
             lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 10, "import");
