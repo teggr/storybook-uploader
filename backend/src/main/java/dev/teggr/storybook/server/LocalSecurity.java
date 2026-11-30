@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -64,7 +65,9 @@ public class LocalSecurity extends OncePerRequestFilter {
     void checkOrigin(HttpServletRequest request) {
         int port = settings.port == 0 ? request.getLocalPort() : settings.port;
         String host = request.getHeader("Host");
-        if (!Set.of("localhost:" + port, "127.0.0.1:" + port).contains(Objects.toString(host, "")))
+        String normalized = Objects.toString(host, "").toLowerCase(Locale.ROOT);
+        if (!Set.of("localhost:" + port, "127.0.0.1:" + port).contains(normalized)
+                && !settings.allowedHosts.contains(normalized))
             throw new Problem(403, "Use the localhost application address.");
         String origin = request.getHeader("Origin");
         if (origin != null && !origin.equals("http://" + host))

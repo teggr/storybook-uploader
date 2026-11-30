@@ -23,7 +23,7 @@ import org.junit.jupiter.api.TestInstance;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"server.address=127.0.0.1", "server.port=8080"})
+@SpringBootTest(properties = {"server.address=127.0.0.1", "server.port=8080", "storybook.allowed-hosts=xps-homelab"})
 @AutoConfigureMockMvc
 @DirtiesContext
 @TestExecutionListeners(listeners = BackendIntegrationTest.Cleanup.class,
@@ -86,6 +86,26 @@ class BackendIntegrationTest {
         assertEquals(200, mvc.perform(get("/").header("Host", "localhost:8080")
                 .header("Sec-Fetch-Site", "cross-site").header("Sec-Fetch-Mode", "navigate")
                 .header("Sec-Fetch-Dest", "document")).andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void actuatorHealthIsAvailableOnlyThroughLocalhost() throws Exception {
+        MockHttpServletResponse health = mvc.perform(get("/actuator/health").header("Host", "localhost:8080"))
+                .andReturn().getResponse();
+        assertEquals(200, health.getStatus());
+        assertEquals("UP", Json.object(health.getContentAsString()).get("status"));
+        assertEquals(403, mvc.perform(get("/actuator/health").header("Host", "evil.example"))
+                .andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void configuredProxyHostIsAcceptedWithSameOriginOnly() throws Exception {
+        assertEquals(200, mvc.perform(get("/").header("Host", "xps-homelab")).andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(get("/api/config").header("Host", "xps-homelab")
+                .header("Origin", "http://xps-homelab")).andReturn().getResponse().getStatus());
+        assertEquals(403, mvc.perform(get("/api/config").header("Host", "xps-homelab")
+                .header("Origin", "http://evil.example")).andReturn().getResponse().getStatus());
+        assertEquals(403, mvc.perform(get("/").header("Host", "xps-homelab:8080")).andReturn().getResponse().getStatus());
     }
 
     @Test

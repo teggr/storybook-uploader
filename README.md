@@ -1,8 +1,10 @@
 # storybook-uploader
 
 Java/Maven [Codename One](https://www.codenameone.com) web app for adding
-YouTube audio and saved MP3s to your Creative Tonies. Its Spring Boot 4.2.0 backend
-runs on the JVM and serves the browser application on **localhost only**.
+YouTube audio and saved MP3s to your Creative Tonies. Its Spring Boot 4.2.0
+backend runs on the JVM and serves the browser application. Desktop runs bind
+to **localhost** by default; the Docker image listens on all container
+interfaces and should be published only through a trusted, restricted route.
 
 ## Prerequisites
 
@@ -21,7 +23,8 @@ From the repository root in PowerShell:
 ```powershell
 .\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
 .\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' -Pdistribution package
-java -jar .\backend\target\storybook-backend-1.0-SNAPSHOT.jar
+$version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
+java -jar ".\backend\target\storybook-backend-$version.jar"
 ```
 
 Open **http://localhost:8080/** and enter your Tonie credentials when prompted.
@@ -91,11 +94,13 @@ With Docker running in Linux-container mode, build the installed application:
 
 ```powershell
 .\mvnw.cmd -Pdocker package
+$version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
 ```
 
-This opt-in Maven profile builds `teggr/storybook-uploader:1.0-SNAPSHOT` through
-the Fabric8 Docker Maven plugin. The multi-stage build compiles the backend and
-browser bundle; the runtime contains Java 17, ffmpeg/ffprobe, yt-dlp, and Deno
+This opt-in Maven profile builds a versioned
+`teggr/storybook-uploader:<project-version>` image through the Fabric8 Docker
+Maven plugin. The multi-stage build compiles the backend and browser bundle;
+the runtime contains Java 17, ffmpeg/ffprobe, yt-dlp, and Deno
 for YouTube's JavaScript challenges. It does not start containers or push images.
 Override the image name with `'-Ddocker.image=your-registry/storybook:your-tag'`.
 Normal Maven builds do not require Docker.
@@ -108,15 +113,15 @@ $data = New-Item -ItemType Directory -Force .\data
 docker run -d --name storybook --stop-timeout 30 `
   -p 127.0.0.1:8080:8080 `
   --mount "type=bind,source=$($data.FullName),target=/data" `
-  teggr/storybook-uploader:1.0-SNAPSHOT
+  "teggr/storybook-uploader:$version"
 ```
 
 Open http://localhost:8080/. To reuse a desktop library, mount its `backend\data`
-directory instead. The image runs as UID/GID **10001:10001**; on Linux,
-make the host directory writable by that user (for example `chown 10001:10001`
-and `chmod 700` on that directory). A Docker named volume mounted at `/data`
-is also supported and inherits the image's directory ownership. Mount the whole
-directory, not just `library.db`, and use only one container per data directory.
+directory instead. The image runs as root inside the container, matching the
+Articulate and Yorkshire Golf services; a Docker-created bind-mount directory
+is therefore writable without a separate UID/GID ownership setup. A Docker
+named volume mounted at `/data` is also supported. Mount the whole directory,
+not just `library.db`, and use only one container per data directory.
 Stop the container before backing up or modifying its files. Credentials remain
 plaintext, so protect the host directory and its backups.
 
@@ -130,6 +135,139 @@ reverse-proxy access; those require a separate access configuration.
 Application data and local settings are excluded from both Docker CLI and Maven
 build contexts. The image does not contain your existing library or credentials.
 The Maven tests in Verification below remain separate from the image build.
+
+### xps-homelab with deploy4j
+
+The repository includes the [ai-toolkit deploy4j skill](https://teggr.github.io/ai-toolkit/)
+and an initial `config/deploy.yml` for **ubuntu@xps-homelab**. The deploying
+machine must resolve `xps-homelab` (for example via Tailscale MagicDNS).
+It pulls `teggr/storybook-uploader` from Docker Hub, stores data in
+`/storybook-data` on the host, mounted at `/data` in the container, and is
+served by deploy4j's Traefik on port 80
+with the router rule ``Host(`xps-homelab`)``. The app accepts that Host via
+`STORYBOOK_ALLOWED_HOSTS=xps-homelab` (comma-separated exact Host header values,
+added to the localhost defaults) and still enforces same-origin and mutation
+token checks. **The app has no login**: anyone who can reach xps-homelab on
+port 80 can use it and its stored Tonie credentials, so keep the host on a
+trusted private network.
+
+Install deploy4j if needed:
+
+```powershell
+jbang app install --name deploy4j dev.deploy4j:deploy4j-cli:0.0.6
+New-Item -ItemType Directory -Force .\.deploy4j | Out-Null
+if (-not (Test-Path .\.deploy4j\secrets)) {
+  New-Item -ItemType File .\.deploy4j\secrets | Out-Null
+}
+```
+
+Fill in the gitignored secrets file locally with these entries:
+
+```text
+DOCKER_USERNAME=teggr
+DOCKER_PASSWORD=<Docker Hub token>
+PRIVATE_KEY=<absolute path to SSH private key>
+PRIVATE_KEY_PASSPHRASE=<passphrase, if applicable>
+```
+
+The current config sets
+`strict_host_key_checking: false`, so SSH host identity is not verified and
+`KNOWN_HOSTS` is not used. For safer verification, set strict checking to true
+and configure the known-hosts path after verifying the host fingerprint through
+a trusted channel. Secret names match teggr/articulate. Do not share or commit
+the token, private key, or Tonie credentials.
+
+`deploy4j setup` bootstraps missing host prerequisites and performs the first
+deployment. Run it with the published image version. On xps-homelab it may fail
+at the known Docker image-pull error; if so, finish by importing the image with
+`ctr` and running `deploy` with its pull skipped:
+
+```powershell
+$version = Read-Host "Published image version"
+deploy4j setup --version $version
+```
+
+Only if setup fails at the image pull, run:
+
+```powershell
+deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
+deploy4j deploy -P --version $version
+```
+
+The SSH user `ubuntu` needs Docker access (which is effectively root access).
+The container runs as root, matching the Articulate and Yorkshire Golf
+services, so a newly created bind-mount directory is writable without separate
+ownership setup.
+Port 80 on xps-homelab must be free for deploy4j's Traefik container. Do not
+change ownership of an existing library without stopping its application and
+backing up the entire directory first.
+
+Releases follow the teggr/articulate flow, run locally rather than from GitHub
+Actions: drop `-SNAPSHOT`, build and push the Maven-versioned image, deploy that
+version, tag `v<version>`, then move to the next snapshot. Start from a clean,
+committed working tree and run each command only after the preceding one
+succeeds. The Copilot `release` skill (`.github/skills/release/SKILL.md`)
+walks through the same steps with preflight checks and an image smoke test:
+after pushing the image, deploy using the first-time setup instructions above
+or the existing-app downtime procedure below, as appropriate. Do that before
+creating the release tag and advancing the snapshot version.
+
+```powershell
+.\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+$version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
+.\mvnw.cmd '-Dcodename1.platform=backend' test
+git commit -am "Set release version $version"
+.\mvnw.cmd -Pdocker clean package
+docker login --username teggr
+.\mvnw.cmd -Pdocker docker:push
+# Publish latest from the same release image when desired:
+docker tag "teggr/storybook-uploader:$version" teggr/storybook-uploader:latest
+docker push teggr/storybook-uploader:latest
+```
+
+`-DprocessAllModules=true` also updates the profile-gated `backend` and
+`javascript` modules. deploy4j 0.0.6 pulls images; it does not build or push
+this Maven image for you. After publishing, deploy using the first-time setup
+instructions above or the existing-app downtime procedure below. Complete the
+deployment successfully before creating the release tag or advancing the
+snapshot version. The app exposes Spring Boot Actuator's
+`/actuator/health` endpoint. The `healthcheck` stanza in `config/deploy.yml` is
+currently commented out, so the container has no Docker `HEALTHCHECK`; check
+the endpoint directly after deploy.
+Only the `health` endpoint is exposed over HTTP.
+
+**Updates require downtime.** Build and push the new image while the old app is
+still running. On xps-homelab, Docker 29.10.1 with the containerd image store
+repeatedly fails to pull a large layer with an incorrect digest, although the
+registry blob verifies correctly. Pull it with `ctr`, then deploy with `-P` to
+skip Docker's failing pull:
+
+```powershell
+deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
+```
+
+Then run `deploy4j app stop`, back up `/storybook-data` on xps-homelab, and finally
+`deploy4j deploy -P --version $version`. If the Docker/containerd issue is
+fixed, replace the `ctr` pull with `deploy4j build pull --version $version` and
+omit `-P` from the final deploy. Never run a rolling deploy against a live
+library: the single-writer data lock prohibits overlapping containers. For
+rollback, stop the current app before
+`deploy4j rollback --version <previous-tag>`; preserve the stopped-directory
+backup and check Tonie chapters before retrying interrupted work.
+
+After successful deployment, tag the release and advance to the next snapshot:
+
+```powershell
+git tag -a "v$version" -m "Release $version"
+.\mvnw.cmd -q versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+$next = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
+git commit -am "Set snapshot version $next"
+# Only push Git commits and the tag if explicitly requested:
+# git push --follow-tags
+```
+
+Open **http://xps-homelab/** after the host has been provisioned and the app
+deployed.
 
 ## Add a story
 
@@ -190,10 +328,11 @@ after a crash is preserved in the data directory's `recovery` folder and can be
 imported again. Startup reports a missing indexed MP3 instead of silently dropping
 it from the library.
 
-This is a single-household localhost application. It has Host/Origin checks and
-mutation request tokens, but no user login. Do not expose it through port
-forwarding, a public proxy, or a LAN interface. It does not expose backend
-development/MCP management endpoints.
+By default, this is a single-household localhost application. It has Host/Origin
+checks and mutation request tokens, but no user login. The xps-homelab proxy
+configuration above makes it accessible to anyone who can reach the host, so
+use it only on a trusted private network. Never expose it to the public
+internet. It does not expose backend development/MCP management endpoints.
 
 Only download or upload material you are authorized to use.
 

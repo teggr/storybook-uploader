@@ -2,6 +2,8 @@
 data/
 backend/data/
 .env
+.deploy4j/secrets*
+!.deploy4j/secrets.example
 *.local.properties
 .idea/
 *.log
