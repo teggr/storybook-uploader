@@ -25,7 +25,7 @@ Never deploy or `git push` without explicit confirmation in this request.
 ```powershell
 git status --porcelain                # must be empty
 git tag -l "v*"                       # the new v<version> must not exist yet
-.\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout   # must end in -SNAPSHOT
+.\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate   # must end in -SNAPSHOT
 docker info --format '{{.OSType}}'    # must be "linux"
 ```
 
@@ -38,7 +38,7 @@ are profile-gated and would otherwise keep the snapshot version.
 
 ```powershell
 .\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
-$version = .\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout
+$version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
 git --no-pager diff --stat            # expect every pom.xml changed
 .\mvnw.cmd '-Dcodename1.platform=backend' test
 ```
@@ -86,7 +86,9 @@ docker buildx imagetools inspect "teggr/storybook-uploader:$version"
 docker buildx imagetools inspect teggr/storybook-uploader:latest
 ```
 
-`latest` and `$version` must report the same digest.
+`latest` and `$version` must report the same digest. If `docker:push` fails on
+`storybook-shared` with "All pipe instances are busy", the root module has
+usually already pushed; confirm with `imagetools inspect` rather than rebuilding.
 
 ## 6. Deploy (only if confirmed)
 
@@ -110,12 +112,21 @@ curl.exe -fsS http://xps-homelab/actuator/health
 Verify health independently: deploy4j 0.0.6 can report healthy after a failed
 poll. Rollback: `deploy4j app stop`, then `deploy4j rollback --version <previous>`.
 
+If `docker pull` on xps-homelab fails with `failed commit on ref ... unexpected
+commit digest` (seen with Docker 29.10.1 + containerd image store; the registry
+blob was intact), pull with containerd directly, then deploy without pulling:
+
+```powershell
+deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
+deploy4j deploy -P --version $version
+``` Rollback: `deploy4j app stop`, then `deploy4j rollback --version <previous>`.
+
 ## 7. Tag and advance to the next snapshot
 
 ```powershell
 git tag -a "v$version" -m "Release $version"
 .\mvnw.cmd -q versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
-$next = .\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout
+$next = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
 git commit -am "Set snapshot version $next" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
 ```
 

@@ -179,7 +179,7 @@ walks through the same steps with preflight checks and an image smoke test:
 
 ```powershell
 .\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
-$version = .\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout
+$version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
 git commit -am "Set release version $version"
 .\mvnw.cmd -Pdocker package
 docker login --username teggr
@@ -189,7 +189,7 @@ deploy4j registry login
 deploy4j deploy --version $version
 git tag -a "v$version" -m "Release $version"
 .\mvnw.cmd -q versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
-git commit -am "Set snapshot version $(.\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout)"
+git commit -am "Set snapshot version $(.\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate)"
 git push --follow-tags
 ```
 
