@@ -43,7 +43,13 @@ git --no-pager diff --stat            # expect every pom.xml changed
 .\mvnw.cmd '-Dcodename1.platform=backend' test
 ```
 
-If tests fail, revert with `git checkout -- .` and stop. Otherwise commit
+If tests fail, restore only the POMs changed by the version-set command and stop:
+
+```powershell
+git restore --worktree -- pom.xml shared/pom.xml common/pom.xml backend/pom.xml javascript/pom.xml
+```
+
+Otherwise commit
 (include the repository's Copilot co-author trailer):
 
 ```powershell
@@ -56,7 +62,7 @@ The `docker` profile builds `teggr/storybook-uploader:${project.version}` from
 the multi-stage `Dockerfile`, which compiles the browser and backend itself.
 
 ```powershell
-.\mvnw.cmd -Pdocker package
+.\mvnw.cmd -Pdocker clean package
 ```
 
 ## 4. Smoke-test the image
@@ -64,7 +70,7 @@ the multi-stage `Dockerfile`, which compiles the browser and backend itself.
 ```powershell
 docker run -d --name storybook-release-check -p 18080:8080 -e STORYBOOK_ALLOWED_HOSTS=xps-homelab "teggr/storybook-uploader:$version"
 Start-Sleep 15
-curl.exe -fsS http://localhost:18080/actuator/health                                      # {"status":"UP"}
+curl.exe -fsS -H "Host: xps-homelab" http://localhost:18080/actuator/health                 # {"status":"UP"}
 curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: xps-homelab" http://localhost:18080/     # 200
 curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: evil.example" http://localhost:18080/    # 4xx
 docker run --rm --entrypoint unzip "teggr/storybook-uploader:$version" -p /app/app.jar META-INF/maven/dev.teggr.storybook/storybook-backend/pom.properties
@@ -93,33 +99,45 @@ usually already pushed; confirm with `imagetools inspect` rather than rebuilding
 ## 6. Deploy (only if confirmed)
 
 deploy4j pulls images; it does not build them. Config is `config\deploy.yml`;
-secrets come from the gitignored `.deploy4j\secrets` (template:
-`.deploy4j\secrets.example`). Load the `deploy4j` skill for CLI details.
+secrets come from the gitignored `.deploy4j\secrets`; see the README for the
+required entries. Load the `deploy4j` skill for CLI details.
 
 The app holds a single-writer data lock, so **never** do a rolling deploy over
-a live library:
+a live library.
+
+For a **first deployment**, run setup to bootstrap prerequisites. On
+xps-homelab, setup may stop at the known Docker image-pull error; if it does,
+finish deployment with the `ctr` workaround below and do not stop a nonexistent
+app:
 
 ```powershell
-deploy4j test
-deploy4j registry login
-deploy4j build pull --version $version   # while the old app still runs
-deploy4j app stop
-# back up /srv/storybook-uploader/data on xps-homelab now
-deploy4j deploy --version $version
-curl.exe -fsS http://xps-homelab/actuator/health
+deploy4j setup --version $version
 ```
 
-Verify health independently: deploy4j 0.0.6 can report healthy after a failed
-poll. Rollback: `deploy4j app stop`, then `deploy4j rollback --version <previous>`.
-
-If `docker pull` on xps-homelab fails with `failed commit on ref ... unexpected
-commit digest` (seen with Docker 29.10.1 + containerd image store; the registry
-blob was intact), pull with containerd directly, then deploy without pulling:
+Only if setup fails at the image pull, run:
 
 ```powershell
 deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
 deploy4j deploy -P --version $version
-``` Rollback: `deploy4j app stop`, then `deploy4j rollback --version <previous>`.
+```
+
+For an **update** to an existing app, first verify connectivity and preload the
+image, then stop it and back up its data before deploy:
+
+```powershell
+deploy4j test
+deploy4j registry login
+# xps-homelab currently has a Docker 29/containerd pull digest bug; preload the image:
+deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
+deploy4j app stop
+# back up /storybook-data on xps-homelab now
+deploy4j deploy -P --version $version
+curl.exe -fsS http://xps-homelab/actuator/health
+```
+
+Verify health independently: deploy4j 0.0.6 can report healthy after a failed
+poll. For rollback, stop the current app, back up its data, then run
+`deploy4j rollback --version <previous>`.
 
 ## 7. Tag and advance to the next snapshot
 
