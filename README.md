@@ -178,7 +178,8 @@ Releases follow the teggr/articulate flow, run locally rather than from GitHub
 Actions: drop `-SNAPSHOT`, build and push the Maven-versioned image, deploy that
 version, tag `v<version>`, then move to the next snapshot. Start from a clean,
 committed working tree and run each command only after the preceding one
-succeeds:
+succeeds. The Copilot `release` skill (`.github/skills/release/SKILL.md`)
+walks through the same steps with preflight checks and an image smoke test:
 
 ```powershell
 .\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
