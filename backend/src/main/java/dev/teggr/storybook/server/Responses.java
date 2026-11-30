@@ -1,11 +1,13 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.HttpServer;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 final class Responses {
     private Responses() {}
 
-    static HttpServer.Response json(int status, Object data) {
-        return HttpServer.Response.json(status, Json.write(data)).header("Cache-Control", "no-store");
+    static ResponseEntity<String> json(int status, Object data) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+                .header("Cache-Control", "no-store").body(Json.write(data));
     }
 }

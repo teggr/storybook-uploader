@@ -91,7 +91,7 @@ public final class BrowserFixture {
                 return target.view();
             }
         };
-        FixtureServer app = new FixtureServer(data.resolve("library"), module.resolve("target/webapp"), 18080, media, tonies);
+        FixtureServer app = new FixtureServer(data.resolve("library"), module.resolve("target/classes/static"), 18080, media, tonies);
         app.start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try { app.close(); } catch (Exception e) { e.printStackTrace(); }

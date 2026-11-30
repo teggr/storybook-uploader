@@ -1,8 +1,8 @@
 package dev.teggr.storybook.server;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.codename1.backend.Config;
-import com.codename1.backend.HttpServer;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.mock.web.MockHttpServletRequest;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,17 +16,23 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ServerTest {
     @TempDir Path root;
-    @Test void defaultsUploadLimitsAndRejectsIncompatibleOverrides() {
-        assertEquals(Map.of("CN1_HTTP_MAX_SPOOLED_BODY_MB", "251", "CN1_HTTP_MAX_UPLOAD_MB", "251"),
-                Launcher.uploadDefaults(Map.of()));
-        assertEquals(Map.of("CN1_HTTP_MAX_UPLOAD_MB", "251"),
-                Launcher.uploadDefaults(Map.of("CN1_HTTP_MAX_SPOOLED_BODY_MB", "300")));
-        assertTrue(Launcher.uploadDefaults(Map.of("CN1_HTTP_MAX_SPOOLED_BODY_MB", "251",
-                "CN1_HTTP_MAX_UPLOAD_MB", "300")).isEmpty());
+    @Test void defaultsUploadLimitsAndRejectsIncompatibleOverrides() throws Exception {
+        assertEquals(251L * 1024 * 1024, new AppSettings(new MockEnvironment()).maxRequestBytes);
+        assertEquals(300L * 1024 * 1024, new AppSettings(new MockEnvironment()
+                .withProperty("CN1_HTTP_MAX_UPLOAD_MB", "300")).maxRequestBytes);
         assertThrows(IllegalArgumentException.class,
-                () -> Launcher.uploadDefaults(Map.of("CN1_HTTP_MAX_UPLOAD_MB", "64")));
+                () -> new AppSettings(new MockEnvironment().withProperty("CN1_HTTP_MAX_UPLOAD_MB", "64")));
         assertThrows(IllegalArgumentException.class,
-                () -> Launcher.uploadDefaults(Map.of("CN1_HTTP_MAX_SPOOLED_BODY_MB", "invalid")));
+                () -> new AppSettings(new MockEnvironment().withProperty("CN1_HTTP_MAX_SPOOLED_BODY_MB", "invalid")));
+    }
+    @Test void springConfigurationOverridesLegacyAliasesWithoutChangingDefaultStorage() throws Exception {
+        var settings = new AppSettings(new MockEnvironment().withProperty("PORT", "18080")
+                .withProperty("server.port", "18081").withProperty("CN1_WEBAPP_ROOT", root.toString())
+                .withProperty("STORYBOOK_DATA", root.resolve("library").toString()));
+        assertEquals(18081, settings.port);
+        assertEquals(root.toAbsolutePath(), settings.web);
+        assertEquals(root.resolve("library").toAbsolutePath(), settings.data);
+        assertEquals(Path.of("data").toAbsolutePath(), new AppSettings(new MockEnvironment()).data);
     }
     @Test void requiresSameOriginHostAndMutationToken() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
@@ -41,7 +47,7 @@ class ServerTest {
             assertEquals(200, config.getStatus());
             String token = Json.text(Json.object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
             var headers = Map.of("Host", "localhost:8080", "X-Storybook-Token", token, "Content-Type", "application/json");
-            var saved = server.handle(HttpServer.Request.of("POST", "/api/credentials", headers,
+            var saved = server.handle(FixtureServer.Request.of("POST", "/api/credentials", headers,
                     "{\"username\":\"person\",\"password\":\"secret\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             assertEquals(200, saved.getStatus());
             assertFalse(new String(saved.getBody(), java.nio.charset.StandardCharsets.UTF_8).contains("secret"));
@@ -57,24 +63,22 @@ class ServerTest {
         }
     }
     @Test void refusesNonLoopbackBindAddresses() {
-        Properties properties = new Properties();
-        properties.setProperty("cn1.server.address", "0.0.0.0");
-        assertThrows(IllegalStateException.class, () -> new LocalSecurity(Config.of(properties, "")));
+        assertThrows(IllegalStateException.class, () -> new AppSettings(new MockEnvironment()
+                .withProperty("cn1.server.address", "0.0.0.0")));
     }
     @Test void containerBindingRetainsLocalRequestProtection() throws Exception {
-        Properties properties = new Properties();
-        properties.setProperty("cn1.server.address", "0.0.0.0");
-        properties.setProperty("storybook.container", "true");
-        LocalSecurity security = new LocalSecurity(Config.of(properties, ""));
-        assertDoesNotThrow(() -> security.checkOrigin(request("GET", "/api/config", Map.of("Host", "localhost:8080"))));
+        var properties = new MockEnvironment().withProperty("cn1.server.address", "0.0.0.0")
+                .withProperty("storybook.container", "true");
+        LocalSecurity security = new LocalSecurity(new AppSettings(properties));
+        assertDoesNotThrow(() -> security.checkOrigin(servletRequest("GET", "/api/config", Map.of("Host", "localhost:8080"))));
         assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(
-                request("GET", "/api/config", Map.of("Host", "192.168.1.10:8080")))).status);
+                servletRequest("GET", "/api/config", Map.of("Host", "192.168.1.10:8080")))).status);
         assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(
-                request("GET", "/api/config", Map.of("Host", "localhost:8080", "Origin", "https://evil.example")))).status);
+                servletRequest("GET", "/api/config", Map.of("Host", "localhost:8080", "Origin", "https://evil.example")))).status);
         assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(
-                request("POST", "/api/jobs", Map.of("Host", "localhost:8080")))).status);
+                servletRequest("POST", "/api/jobs", Map.of("Host", "localhost:8080")))).status);
         properties.setProperty("cn1.server.address", "192.168.1.10");
-        assertThrows(IllegalStateException.class, () -> new LocalSecurity(Config.of(properties, "")));
+        assertThrows(IllegalStateException.class, () -> new AppSettings(properties));
     }
     @Test void streamsRangeBytesAndSupportsHeadOverHttp() throws Exception {
         String id;
@@ -98,7 +102,59 @@ class ServerTest {
             response = client.send(head, HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(206, response.statusCode());
             assertEquals(0, response.body().length);
+            response = client.send(HttpRequest.newBuilder(audio).header("Range", "bytes=-2").GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertArrayEquals("ef".getBytes(java.nio.charset.StandardCharsets.UTF_8), response.body());
+            response = client.send(HttpRequest.newBuilder(audio).header("Range", "bytes=99-").GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(416, response.statusCode());
+            assertEquals("bytes */6", response.headers().firstValue("Content-Range").orElseThrow());
+            assertEquals("Invalid audio range.", new String(response.body(), java.nio.charset.StandardCharsets.UTF_8));
         }
+    }
+    @Test void realMultipartUploadsEnforceExactLimitAndChunkedJsonIsBounded() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
+        Path data = root.resolve("library");
+        MediaTools media = new MediaTools() {
+            @Override double probe(Path file) { return 1; }
+        };
+        try (FixtureServer server = new FixtureServer(data, root.resolve("missing-web"), port, media, new TonieService())) {
+            server.start();
+            URI base = URI.create("http://127.0.0.1:" + port);
+            HttpClient client = HttpClient.newHttpClient();
+            var config = client.send(HttpRequest.newBuilder(base.resolve("/api/config")).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            String token = Json.text(Json.object(config.body()), "token");
+            Path file = root.resolve("limit.mp3");
+            String boundary = "storybook-boundary";
+            String prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Limit.mp3\"\r\n"
+                    + "Content-Type: audio/mpeg\r\n\r\n";
+            String suffix = "\r\n--" + boundary + "--\r\n";
+            for (long size : new long[] {MediaTools.MAX_BYTES, MediaTools.MAX_BYTES + 1}) {
+                try (var output = new java.io.RandomAccessFile(file.toFile(), "rw")) { output.setLength(size); }
+                var body = HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(prefix),
+                        HttpRequest.BodyPublishers.ofFile(file), HttpRequest.BodyPublishers.ofString(suffix));
+                var upload = HttpRequest.newBuilder(base.resolve("/api/library"))
+                        .timeout(java.time.Duration.ofSeconds(60))
+                        .header("X-Storybook-Token", token).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                        .POST(body).build();
+                var result = client.send(upload, HttpResponse.BodyHandlers.ofString());
+                assertEquals(size == MediaTools.MAX_BYTES ? 201 : 413, result.statusCode(), result.body());
+                if (size == MediaTools.MAX_BYTES)
+                    assertEquals(size, ((Number) Json.object(result.body()).get("bytes")).longValue());
+                else assertEquals("MP3 files must be at most 250 MiB.", Json.object(result.body()).get("error"));
+            }
+            byte[] oversized = ("{\"url\":\"" + "x".repeat(16_384) + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var chunked = HttpRequest.newBuilder(base.resolve("/api/preview")).header("X-Storybook-Token", token)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(oversized))).build();
+            var result = client.send(chunked, HttpResponse.BodyHandlers.ofString());
+            assertEquals(413, result.statusCode());
+            assertEquals("Request is too large.", Json.object(result.body()).get("error"));
+            try (var entries = Files.list(data.resolve("staging"))) { assertEquals(0, entries.count()); }
+        }
+        try (Library reopened = new Library(data)) { assertEquals(1, reopened.list("").size()); }
     }
     @Test void bindsTypedPreviewRequest() throws Exception {
         MediaTools media = new MediaTools() {
@@ -224,10 +280,16 @@ class ServerTest {
             release.countDown();
         } finally { release.countDown(); }
     }
-    private static HttpServer.Request post(String path, Map<String, String> headers, String body) {
-        return HttpServer.Request.of("POST", path, headers, body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    private static FixtureServer.Request post(String path, Map<String, String> headers, String body) {
+        return FixtureServer.Request.of("POST", path, headers, body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
-    private static HttpServer.Request request(String method, String path, Map<String, String> headers) {
-        return HttpServer.Request.of(method, path, headers, "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    private static FixtureServer.Request request(String method, String path, Map<String, String> headers) {
+        return FixtureServer.Request.of(method, path, headers, "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static MockHttpServletRequest servletRequest(String method, String path, Map<String, String> headers) {
+        var request = new MockHttpServletRequest(method, path);
+        headers.forEach(request::addHeader);
+        return request;
     }
 }

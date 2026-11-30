@@ -1,13 +1,12 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.HttpServer;
-import com.codename1.backend.annotations.GetMapping;
-import com.codename1.backend.annotations.PostMapping;
-import com.codename1.backend.annotations.RequestBody;
-import com.codename1.backend.annotations.RequestParam;
-import com.codename1.backend.annotations.RestController;
-import com.codename1.backend.validation.Valid;
-import dev.teggr.storybook.ApiContracts.PreviewRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import jakarta.validation.Valid;
 import dev.teggr.storybook.ApiContracts.PreviewView;
 
 @RestController
@@ -19,13 +18,13 @@ public class YouTubeController {
     }
 
     @PostMapping("/api/preview")
-    public PreviewView preview(@Valid @RequestBody PreviewRequest request) throws Exception {
+    public PreviewView preview(@Valid @RequestBody Requests.Preview request) throws Exception {
         return media.preview(request.url()).view();
     }
 
     @GetMapping("/api/thumbnail")
-    public HttpServer.Response thumbnail(@RequestParam(value = "id", required = false) String id) throws Exception {
-        return new HttpServer.Response(200, "image/jpeg", media.thumbnail(id))
-                .header("Cache-Control", "private, max-age=3600");
+    public ResponseEntity<byte[]> thumbnail(@RequestParam(value = "id", required = false) String id) throws Exception {
+        return ResponseEntity.ok().header("Content-Type", "image/jpeg")
+                .header("Cache-Control", "private, max-age=3600").body(media.thumbnail(id));
     }
 }

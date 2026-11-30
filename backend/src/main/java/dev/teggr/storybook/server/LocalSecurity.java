@@ -1,83 +1,68 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.Config;
-import com.codename1.backend.HttpServer;
-import com.codename1.backend.annotations.Autowired;
-import com.codename1.backend.annotations.Component;
-import com.codename1.backend.security.FilterChain;
-import com.codename1.backend.security.SecurityFilter;
 import dev.teggr.storybook.Protocol;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
-public class LocalSecurity implements SecurityFilter {
-    private static final String WEBAPP_MISSING =
-            "Build the web application with cn1:backend-webapp, then restart the backend.";
+public class LocalSecurity extends OncePerRequestFilter {
     private final String token = UUID.randomUUID().toString();
-    private final int port;
+    private final AppSettings settings;
     private final boolean webAvailable;
 
-    @Autowired
-    public LocalSecurity(Config config) throws IOException {
-        this(config.getInt("cn1.server.port", 8080),
-                Path.of(config.get("cn1.webapp.root", "webapp")));
-        String address = config.get("cn1.server.address", "127.0.0.1");
-        boolean container = config.getBoolean("storybook.container", false);
-        if (!"127.0.0.1".equals(address) && !(container && "0.0.0.0".equals(address)))
-            throw new IllegalStateException("The Storybook backend must listen on 127.0.0.1, or on 0.0.0.0 in explicit container mode.");
-    }
-
-    LocalSecurity(int port, Path web) {
-        this.port = port;
-        this.webAvailable = Files.isRegularFile(web.resolve("index.html"));
+    public LocalSecurity(AppSettings settings) {
+        this.settings = settings;
+        webAvailable = settings.web == null ? new ClassPathResource("static/index.html").exists()
+                : Files.isRegularFile(settings.web.resolve("index.html"));
     }
 
     String token() { return token; }
 
     @Override
-    public HttpServer.Response doFilter(HttpServer.Request request, FilterChain chain) throws Exception {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Referrer-Policy", "same-origin");
+        response.setHeader("X-Frame-Options", "DENY");
         try {
             checkOrigin(request);
-            String path = request.getTarget().split("\\?", 2)[0];
-            if (!path.startsWith(Protocol.API)) {
+            if (request.getRequestURI().startsWith(Protocol.API)) response.setHeader("Cache-Control", "no-store");
+            else {
                 if (!Set.of("GET", "HEAD").contains(request.getMethod()))
                     throw new Problem(405, "Method not allowed.");
-                if (!webAvailable) return headers(HttpServer.Response.text(503, WEBAPP_MISSING));
+                if (!webAvailable) {
+                    response.setStatus(503);
+                    response.setContentType("text/plain;charset=UTF-8");
+                    if (!"HEAD".equals(request.getMethod()))
+                        response.getWriter().write("Build the browser and package with -Pdistribution, or set STORYBOOK_WEB_ROOT, then restart the backend.");
+                    return;
+                }
             }
-            HttpServer.Response response = chain.doFilter(request);
-            if (path.startsWith(Protocol.API) && (response == null
-                    || (response.getStatus() == 404 && Objects.toString(response.getContentType(), "").startsWith("text/plain"))))
-                response = Responses.json(404, java.util.Map.of("error", "Not found."));
-            if (path.startsWith(Protocol.API) && response != null && response.getStatus() == 400
-                    && Objects.toString(response.getContentType(), "").startsWith("text/plain")) {
-                String message = new String(response.getBody(), StandardCharsets.UTF_8);
-                if (message.equals("The request body is not valid JSON") || message.equals("Missing required request body")
-                        || message.startsWith("$: expected an object"))
-                    message = "Malformed JSON request.";
-                response = Responses.json(400, java.util.Map.of("error", message));
-            }
-            if (path.startsWith(Protocol.API) && response != null
-                    && Objects.toString(response.getContentType(), "").startsWith("application/json"))
-                response.header("Cache-Control", "no-store");
-            return response == null ? null : headers(response);
+            chain.doFilter(request, response);
         } catch (Problem error) {
-            return new Errors().problem(error);
+            writeProblem(response, error);
         }
     }
 
-    private static HttpServer.Response headers(HttpServer.Response response) {
-        return response.header("X-Content-Type-Options", "nosniff")
-                .header("Referrer-Policy", "same-origin")
-                .header("X-Frame-Options", "DENY");
+    static void writeProblem(HttpServletResponse response, Problem error) throws IOException {
+        response.setStatus(error.status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.setHeader("Cache-Control", "no-store");
+        response.getWriter().write(Json.write(java.util.Map.of("error", error.getMessage())));
     }
 
-    void checkOrigin(HttpServer.Request request) {
+    void checkOrigin(HttpServletRequest request) {
+        int port = settings.port == 0 ? request.getLocalPort() : settings.port;
         String host = request.getHeader("Host");
         if (!Set.of("localhost:" + port, "127.0.0.1:" + port).contains(Objects.toString(host, "")))
             throw new Problem(403, "Use the localhost application address.");
@@ -87,7 +72,7 @@ public class LocalSecurity implements SecurityFilter {
         if (!Set.of("GET", "HEAD").contains(request.getMethod())
                 && !token.equals(request.getHeader(Protocol.TOKEN_HEADER)))
             throw new Problem(403, "Reload the app to obtain a valid request token.");
-        boolean navigation = "GET".equals(request.getMethod()) && !request.getTarget().startsWith(Protocol.API)
+        boolean navigation = "GET".equals(request.getMethod()) && !request.getRequestURI().startsWith(Protocol.API)
                 && "navigate".equals(request.getHeader("Sec-Fetch-Mode"))
                 && "document".equals(request.getHeader("Sec-Fetch-Dest"));
         if ("cross-site".equals(request.getHeader("Sec-Fetch-Site")) && !navigation)

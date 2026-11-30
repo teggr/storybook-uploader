@@ -1,7 +1,7 @@
 # storybook-uploader
 
 Java/Maven [Codename One](https://www.codenameone.com) web app for adding
-YouTube audio and saved MP3s to your Creative Tonies. Its Codename One backend
+YouTube audio and saved MP3s to your Creative Tonies. Its Spring Boot 4.2.0 backend
 runs on the JVM and serves the browser application on **localhost only**.
 
 ## Prerequisites
@@ -19,7 +19,9 @@ executable paths. Library playback/listing does not need yt-dlp or Tonie credent
 From the repository root in PowerShell:
 
 ```powershell
-.\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' package cn1:backend-webapp cn1:backend
+.\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
+.\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' -Pdistribution package
+java -jar .\backend\target\storybook-backend-1.0-SNAPSHOT.jar
 ```
 
 Open **http://localhost:8080/** and enter your Tonie credentials when prompted.
@@ -29,24 +31,22 @@ or edit them.
 
 On Linux/macOS, use `sh ./mvnw` instead of `.\mvnw.cmd`.
 
-The backend defaults Codename One's upload-body and total upload limits to 251 MiB.
-If overriding `CN1_HTTP_MAX_SPOOLED_BODY_MB` or `CN1_HTTP_MAX_UPLOAD_MB`, set each
-to at least 251. Imports are limited to **250 MiB** and stream through temporary
-disk storage rather than loading the entire MP3 into memory. `PORT` overrides 8080.
+Imports are limited to **250 MiB** and stream through temporary disk storage
+rather than loading the entire MP3 into memory. Spring's multipart file threshold
+is zero; the default file limit is 250 MiB and total request allowance is 251 MiB.
+JSON requests are limited to 16 KiB, including chunked requests. `PORT` overrides 8080.
 
 The frontend is real Codename One Java/CSS, compiled locally to JavaScript. No
 Codename One cloud-build account is required. Its small browser-native bridge
 handles only the browser file chooser/import transport and audio playback.
-The backend uses Codename One's generated controllers, dependency injection,
-request validation, security filters, and `DataSource`, **not Spring Boot**.
-The library opens its SQLite datasource after acquiring its data-directory lock
-and retains the existing recovery behavior.
+The backend uses Spring MVC, constructor injection, Jakarta request validation,
+Spring Security, and Spring JDBC with one SQLite connection. Shared JSON contracts
+remain framework-neutral. The library opens its connection only after acquiring
+its data-directory lock and retains the existing recovery behaviour.
 
-The backend intentionally requires a JVM and SQLite JDBC; `cn1:backend-package`
-native binaries are not supported. The single job worker and JDK process-tree
-cleanup are retained because, in the pinned Codename One version, the portable
-task and process APIs do not provide the interruption and descendant termination
-needed for safe shutdown.
+The backend intentionally requires a JVM and SQLite JDBC; native binaries are not
+supported. Its single job worker and JDK process-tree cleanup are retained for
+safe interruption and descendant termination during shutdown.
 
 To build just the browser artifact:
 
@@ -54,10 +54,36 @@ To build just the browser artifact:
 .\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
 ```
 
-After changing the frontend, run `cn1:backend-webapp` again, then close all app
+After changing the frontend, rebuild it and package with `-Pdistribution` again, then close all app
 tabs and reopen it so Codename One's cached browser bundle can update. Restart the backend
 after a backend change. Maven resolves Codename One releases from its official
-repository, alongside ordinary dependencies from Maven Central.
+repository, alongside Spring Boot and ordinary dependencies from Maven Central.
+
+For an API-only backend, omit `-Pdistribution` (use `clean package` after a
+distribution build to remove staged assets). The API still runs, but browser
+requests return 503 when no bundle is installed. For development, set
+`STORYBOOK_WEB_ROOT` to an absolute directory containing the extracted browser ZIP.
+The distribution profile stages the complete JavaScript ZIP into the executable jar;
+it fails explicitly if the frontend has not been built.
+
+### Configuration compatibility
+
+Standard Spring command-line/system properties and environment variables work,
+including `server.port` / `SERVER_PORT`, `server.address` / `SERVER_ADDRESS`,
+`storybook.data` / `STORYBOOK_DATA`, and `storybook.web-root` / `STORYBOOK_WEB_ROOT`.
+External settings can be loaded with `--spring.config.additional-location=...`.
+Explicit Spring settings take precedence over legacy aliases, then defaults apply.
+`PORT`, `STORYBOOK_CONTAINER`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported.
+Legacy `CN1_SERVER_PORT`, `CN1_SERVER_ADDRESS`, and `CN1_WEBAPP_ROOT` (and their
+dotted property equivalents) are supported too.
+
+`spring.servlet.multipart.max-file-size` must allow at least 250 MiB and
+`spring.servlet.multipart.max-request-size` at least 251 MiB; application imports
+remain capped at 250 MiB even if these allowances are higher.
+`CN1_HTTP_MAX_UPLOAD_MB` supplies the legacy default total allowance.
+Both it and `CN1_HTTP_MAX_SPOOLED_BODY_MB`, when supplied, must be integers of at
+least 251. Spring always spools multipart files to disk; no launcher subprocess
+or Codename One backend configuration is required.
 
 ## Docker image
 
@@ -140,7 +166,10 @@ Finished activity can be dismissed from the page.
 
 MP3s, library metadata, recent job state, and `tonie-credentials.json` live in `backend\data` by default,
 outside Maven's build directories. Set `STORYBOOK_DATA` to an absolute directory
-to choose another location. Back up the entire directory while the backend is
+to choose another location. Launching from either the repository root or backend
+module uses the same backend data directory. When running a copied jar elsewhere,
+set `STORYBOOK_DATA` explicitly; otherwise data is relative to that working directory.
+Back up the entire directory while the backend is
 stopped. Files are retained until explicitly deleted; `mvn clean` does not remove them.
 The credential file contains the username and password in **plaintext**. It is
 created owner-only on POSIX filesystems; on Windows it inherits the data directory's
@@ -173,6 +202,7 @@ Only download or upload material you are authorized to use.
 ```powershell
 .\mvnw.cmd '-Dcodename1.platform=backend' test
 .\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
+.\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' -Pdistribution package
 ```
 
 Backend tests exercise persistence/recovery, URL and MP3 validation, process
@@ -195,3 +225,17 @@ The fixture is not included in the production backend artifact. A fixture pass
 does not establish that a real Tonie account upload succeeds.
 
 The original JBang CLI has been replaced by this application.
+
+## Migrating an existing installation
+
+Stop the old backend and back up the **entire** data directory, including SQLite
+WAL files, MP3s, credentials, staging, and recovery files. Keep the previous
+artifact/image. First point the Spring Boot application at a copy using
+`STORYBOOK_DATA`, then use the original directory after confirming the library
+opens correctly. No database conversion or credential migration is required.
+Never run both backends against the same directory.
+
+For rollback, stop Spring Boot before starting the previous artifact/image.
+Retain the stopped-directory backup in case restoration is needed. An unfinished
+job is marked interrupted on restart; remote uploads are never retried
+automatically. Check Tonie chapters before retrying an uncertain upload.

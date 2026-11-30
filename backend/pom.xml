@@ -2,39 +2,43 @@
   <modelVersion>4.0.0</modelVersion>
   <parent><groupId>dev.teggr.storybook</groupId><artifactId>storybook</artifactId><version>1.0-SNAPSHOT</version></parent>
   <artifactId>storybook-backend</artifactId>
+  <properties><spring-boot.version>4.2.0</spring-boot.version></properties>
   <dependencies>
-    <dependency><groupId>com.codenameone</groupId><artifactId>codenameone-backend</artifactId><version>${cn1.version}</version></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-validation</artifactId></dependency>
+    <dependency><groupId>org.springframework</groupId><artifactId>spring-jdbc</artifactId></dependency>
     <dependency><groupId>dev.teggr.storybook</groupId><artifactId>storybook-shared</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>rocks.voss</groupId><artifactId>toniebox-api</artifactId><version>3.7</version></dependency>
     <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
     <dependency><groupId>commons-io</groupId><artifactId>commons-io</artifactId><version>2.22.0</version></dependency>
     <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.46.1.0</version></dependency>
-    <dependency>
-      <groupId>com.codenameone</groupId><artifactId>codenameone-backend-test</artifactId><version>${cn1.version}</version><scope>test</scope>
-      <exclusions><exclusion><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId></exclusion></exclusions>
-    </dependency>
-    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security-test</artifactId><scope>test</scope></dependency>
   </dependencies>
   <dependencyManagement><dependencies>
     <dependency><groupId>com.fasterxml.jackson</groupId><artifactId>jackson-bom</artifactId><version>2.22.4</version><type>pom</type><scope>import</scope></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-dependencies</artifactId><version>${spring-boot.version}</version><type>pom</type><scope>import</scope></dependency>
   </dependencies></dependencyManagement>
   <build><plugins>
-    <plugin><groupId>com.codenameone</groupId><artifactId>codenameone-maven-plugin</artifactId>
+    <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId><version>${spring-boot.version}</version>
       <configuration><mainClass>dev.teggr.storybook.server.Launcher</mainClass></configuration>
       <executions>
-        <execution><id>backend-annotations</id><goals><goal>process-annotations</goal></goals></execution>
-        <execution><id>backend-test-annotations</id><goals><goal>process-test-annotations</goal></goals></execution>
+        <execution><goals><goal>repackage</goal></goals></execution>
       </executions>
     </plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId></plugin>
   </plugins></build>
   <profiles>
-    <profile><id>container-runtime</id>
+    <profile><id>distribution</id>
       <build><plugins>
-        <plugin>
-          <groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.9.0</version>
-          <executions><execution><id>runtime-libraries</id><phase>prepare-package</phase><goals><goal>copy-dependencies</goal></goals>
-            <configuration><includeScope>runtime</includeScope><outputDirectory>${project.build.directory}/lib</outputDirectory></configuration>
+        <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-antrun-plugin</artifactId><version>3.2.0</version>
+          <executions><execution><id>stage-browser</id><phase>prepare-package</phase><goals><goal>run</goal></goals>
+            <configuration><target>
+              <available file="${project.basedir}/../javascript/target/storybook-javascript-${project.version}.zip" property="browser.available"/>
+              <fail unless="browser.available" message="Build the browser first with -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript package."/>
+              <unzip src="${project.basedir}/../javascript/target/storybook-javascript-${project.version}.zip" dest="${project.build.outputDirectory}/static"/>
+            </target></configuration>
           </execution></executions>
         </plugin>
       </plugins></build>

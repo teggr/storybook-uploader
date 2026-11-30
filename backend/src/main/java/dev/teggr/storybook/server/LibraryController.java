@@ -1,15 +1,20 @@
 package dev.teggr.storybook.server;
 
-import com.codename1.backend.HttpServer;
-import com.codename1.backend.annotations.DeleteMapping;
-import com.codename1.backend.annotations.GetMapping;
-import com.codename1.backend.annotations.PathVariable;
-import com.codename1.backend.annotations.PostMapping;
-import com.codename1.backend.annotations.RequestMapping;
-import com.codename1.backend.annotations.RequestParam;
-import com.codename1.backend.annotations.RequestPart;
-import com.codename1.backend.annotations.ResponseStatus;
-import com.codename1.backend.annotations.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+import jakarta.servlet.http.HttpServletRequest;
 import dev.teggr.storybook.ApiContracts.AudioList;
 import dev.teggr.storybook.ApiContracts.AudioView;
 import java.io.EOFException;
@@ -38,14 +43,14 @@ public class LibraryController {
     }
 
     @PostMapping("/api/library")
-    @ResponseStatus(201)
-    public AudioView importAudio(@RequestPart(value = "file", required = false) HttpServer.Part part)
+    @ResponseStatus(HttpStatus.CREATED)
+    public AudioView importAudio(@RequestPart(value = "file", required = false) MultipartFile part)
             throws Exception {
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before importing audio.");
-            if (part == null || part.getFilename() == null) throw new Problem(400, "Choose an MP3 file.");
-            if (part.getLength() > MediaTools.MAX_BYTES) throw new Problem(413, "MP3 files must be at most 250 MiB.");
-            String title = part.getFilename().replace('\\', '/');
+            if (part == null || part.getOriginalFilename() == null) throw new Problem(400, "Choose an MP3 file.");
+            if (part.getSize() > MediaTools.MAX_BYTES) throw new Problem(413, "MP3 files must be at most 250 MiB.");
+            String title = part.getOriginalFilename().replace('\\', '/');
             title = title.substring(title.lastIndexOf('/') + 1).replaceFirst("(?i)\\.mp3$", "").trim();
             if (title.isBlank() || title.length() > 200) throw new Problem(400, "The file name must contain 1-200 characters.");
             Path dir = Files.createTempDirectory(library.staging, "import-");
@@ -65,7 +70,8 @@ public class LibraryController {
     }
 
     @DeleteMapping("/api/library/{*id}")
-    public HttpServer.Response delete(@PathVariable("id") String id) throws Exception {
+    public ResponseEntity<String> delete(@PathVariable("id") String id) throws Exception {
+        id = pathId(id);
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before deleting audio.");
             library.delete(id);
@@ -74,13 +80,14 @@ public class LibraryController {
     }
 
     @GetMapping("/api/artwork/{*id}")
-    public HttpServer.Response artwork(@PathVariable("id") String id) throws Exception {
-        return new HttpServer.Response(200, "image/jpeg", library.artwork(id))
-                .header("Cache-Control", "private, max-age=3600");
+    public ResponseEntity<byte[]> artwork(@PathVariable("id") String id) throws Exception {
+        return ResponseEntity.ok().header("Content-Type", "image/jpeg")
+                .header("Cache-Control", "private, max-age=3600").body(library.artwork(pathId(id)));
     }
 
     @GetMapping("/api/audio/{*id}")
-    public HttpServer.Response audio(HttpServer.Request request, @PathVariable("id") String id) throws Exception {
+    public ResponseEntity<StreamingResponseBody> audio(HttpServletRequest request, @PathVariable("id") String id) throws Exception {
+        id = pathId(id);
         Library.Audio item = library.get(id);
         Path file = library.file(id);
         long length = item.bytes(), start = 0, end = length - 1;
@@ -88,7 +95,7 @@ public class LibraryController {
         int status = 200;
         if (range != null) {
             if (!range.matches("bytes=\\d*-\\d*") || range.equals("bytes=-"))
-                return rangeError(length);
+                return rangeError(request, length);
             String[] parts = range.substring(6).split("-", -1);
             try {
                 if (parts[0].isEmpty()) start = Math.max(0, length - Long.parseLong(parts[1]));
@@ -96,12 +103,12 @@ public class LibraryController {
                     start = Long.parseLong(parts[0]);
                     if (!parts[1].isEmpty()) end = Math.min(end, Long.parseLong(parts[1]));
                 }
-            } catch (NumberFormatException error) { return rangeError(length); }
-            if (start >= length || end < start) return rangeError(length);
+            } catch (NumberFormatException error) { return rangeError(request, length); }
+            if (start >= length || end < start) return rangeError(request, length);
             status = 206;
         }
         final long offset = start, count = end - start + 1;
-        HttpServer.Response response = HttpServer.Response.stream(status, "audio/mpeg", out -> {
+        StreamingResponseBody stream = out -> {
             try (var in = Files.newInputStream(file)) {
                 in.skipNBytes(offset);
                 byte[] buffer = new byte[65536]; long remaining = count;
@@ -111,17 +118,24 @@ public class LibraryController {
                     out.write(buffer, 0, n); remaining -= n;
                 }
             }
-        }).header("Accept-Ranges", "bytes").header("Cache-Control", "no-store");
+        };
+        var response = ResponseEntity.status(status).header("Content-Type", "audio/mpeg")
+                .header("Accept-Ranges", "bytes").header("Cache-Control", "no-store").contentLength(count);
         if (status == 206) response.header("Content-Range", "bytes " + start + "-" + end + "/" + length);
-        return response;
+        return response.body("HEAD".equals(request.getMethod()) ? null : stream);
     }
 
-    @RequestMapping(value = "/api/audio/{*id}", method = "HEAD")
-    public HttpServer.Response headAudio(HttpServer.Request request, @PathVariable("id") String id) throws Exception {
+    @RequestMapping(value = "/api/audio/{*id}", method = RequestMethod.HEAD)
+    public ResponseEntity<StreamingResponseBody> headAudio(HttpServletRequest request, @PathVariable("id") String id) throws Exception {
         return audio(request, id);
     }
 
-    private static HttpServer.Response rangeError(long length) {
-        return HttpServer.Response.text(416, "Invalid audio range.").header("Content-Range", "bytes */" + length);
+    private static ResponseEntity<StreamingResponseBody> rangeError(HttpServletRequest request, long length) {
+        byte[] body = "Invalid audio range.".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return ResponseEntity.status(416).header("Content-Type", "text/plain")
+                .header("Content-Range", "bytes */" + length).contentLength(body.length)
+                .body("HEAD".equals(request.getMethod()) ? null : out -> out.write(body));
     }
+
+    private static String pathId(String id) { return id.startsWith("/") ? id.substring(1) : id; }
 }
