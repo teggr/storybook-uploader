@@ -34,6 +34,14 @@ class ServerTest {
         assertEquals(root.resolve("library").toAbsolutePath(), settings.data);
         assertEquals(Path.of("data").toAbsolutePath(), new AppSettings(new MockEnvironment()).data);
     }
+    @Test void allowedHostsAreExactNormalizedHostNames() throws Exception {
+        assertEquals(Set.of(), new AppSettings(new MockEnvironment()).allowedHosts);
+        assertEquals(Set.of("xps-homelab", "media.lan:8443"), new AppSettings(new MockEnvironment()
+                .withProperty("STORYBOOK_ALLOWED_HOSTS", " XPS-Homelab , media.lan:8443,")).allowedHosts);
+        for (String invalid : new String[] {"*", "evil.example/path", "http://xps-homelab", "-bad"})
+            assertThrows(IllegalArgumentException.class, () -> new AppSettings(new MockEnvironment()
+                    .withProperty("STORYBOOK_ALLOWED_HOSTS", invalid)), invalid);
+    }
     @Test void requiresSameOriginHostAndMutationToken() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
             assertEquals(403, server.handle(request("GET", "/api/config", Map.of("Host", "evil.example"))).getStatus());

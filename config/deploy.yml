@@ -1,0 +1,42 @@
+service: storybook-uploader
+image: teggr/storybook-uploader
+minimum_version: 0.0.6
+
+servers:
+  web:
+    hosts:
+      - xps-homelab
+    labels:
+      traefik.http.routers.storybook-uploader-web.rule: "Host(`xps-homelab`)"
+    # deploy4j 0.0.6 only adds its default actuator healthcheck when port or path is set.
+    healthcheck:
+      port: 8080
+
+registry:
+  username:
+    - DOCKER_USERNAME
+  password:
+    - DOCKER_PASSWORD
+
+ssh:
+  user: ubuntu
+  port: 22
+  key_path:
+    - PRIVATE_KEY
+  known_hosts_path:
+    - KNOWN_HOSTS
+  strict_host_key_checking: true
+
+env:
+  clear:
+    STORYBOOK_CONTAINER: "true"
+    STORYBOOK_DATA: /data
+    SERVER_ADDRESS: 0.0.0.0
+    PORT: "8080"
+    STORYBOOK_ALLOWED_HOSTS: xps-homelab
+
+volumes:
+  - /srv/storybook-uploader/data:/data
+
+stop_wait_time: 30
+retain_containers: 3

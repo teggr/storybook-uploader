@@ -131,6 +131,91 @@ Application data and local settings are excluded from both Docker CLI and Maven
 build contexts. The image does not contain your existing library or credentials.
 The Maven tests in Verification below remain separate from the image build.
 
+### xps-homelab with deploy4j
+
+The repository includes the [ai-toolkit deploy4j skill](https://teggr.github.io/ai-toolkit/)
+and an initial `config/deploy.yml` for **ubuntu@xps-homelab**. The deploying
+machine must resolve `xps-homelab` (for example via Tailscale MagicDNS), and the
+known-hosts file needs an entry for that name.
+It pulls `teggr/storybook-uploader` from Docker Hub, stores data in
+`/srv/storybook-uploader/data`, and is served by deploy4j's Traefik on port 80
+with the router rule ``Host(`xps-homelab`)``. The app accepts that Host via
+`STORYBOOK_ALLOWED_HOSTS=xps-homelab` (comma-separated exact Host header values,
+added to the localhost defaults) and still enforces same-origin and mutation
+token checks. **The app has no login**: anyone who can reach xps-homelab on
+port 80 can use it and its stored Tonie credentials, so keep the host on a
+trusted private network.
+
+Install deploy4j if needed:
+
+```powershell
+jbang app install --name deploy4j dev.deploy4j:deploy4j-cli:0.0.6
+Copy-Item .\.deploy4j\secrets.example .\.deploy4j\secrets
+```
+
+Fill in the gitignored secrets file locally with a Docker Hub token and absolute
+paths to your SSH private key and known-hosts file. Secret names match
+teggr/articulate (`DOCKER_USERNAME`, `DOCKER_PASSWORD`, `PRIVATE_KEY`); for an
+encrypted key, add `PRIVATE_KEY_PASSPHRASE` to the file and a matching
+`key_passphrase` entry to `config/deploy.yml`. Do not share or commit the
+token, private key, or Tonie credentials. Verify the server's SSH host-key
+fingerprint through a trusted channel before recording it in known hosts;
+strict host-key checking stays enabled.
+
+Before the first deployment, provision Docker and curl on the host and give
+`ubuntu` Docker access (which is effectively root access). On xps-homelab,
+create the data directory:
+
+```sh
+sudo install -d -o 10001 -g 10001 -m 0700 /srv/storybook-uploader/data
+```
+
+Port 80 on xps-homelab must be free for deploy4j's Traefik container. Do not
+change ownership of an existing library without stopping its application and
+backing up the entire directory first.
+
+Releases follow the teggr/articulate flow, run locally rather than from GitHub
+Actions: drop `-SNAPSHOT`, build and push the Maven-versioned image, deploy that
+version, tag `v<version>`, then move to the next snapshot. Start from a clean,
+committed working tree and run each command only after the preceding one
+succeeds:
+
+```powershell
+.\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+$version = .\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout
+git commit -am "Set release version $version"
+.\mvnw.cmd -Pdocker package
+docker login --username teggr
+.\mvnw.cmd -Pdocker docker:push
+deploy4j test
+deploy4j registry login
+deploy4j deploy --version $version
+git tag -a "v$version" -m "Release $version"
+.\mvnw.cmd -q versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+git commit -am "Set snapshot version $(.\mvnw.cmd -q help:evaluate -Dexpression=project.version -DforceStdout)"
+git push --follow-tags
+```
+
+`-DprocessAllModules=true` also updates the profile-gated `backend` and
+`javascript` modules. deploy4j 0.0.6 pulls images; it does not build or push
+this Maven image for you. For a first deploy on a live library, follow the
+downtime procedure below instead of the plain `deploy4j deploy` step.
+The healthcheck uses deploy4j's default Spring Boot Actuator check,
+`curl -f http://localhost:8080/actuator/health`, from inside the container.
+Only the `health` endpoint is exposed over HTTP.
+
+**Updates require downtime.** Build and push the new image and run
+`deploy4j build pull --version $version` while the old app is still running.
+Then run `deploy4j app stop`, back up the stopped data directory, and finally
+`deploy4j deploy --version $version`. Never run a rolling deploy against a live
+library: the single-writer data lock prohibits overlapping containers. For
+rollback, stop the current app before
+`deploy4j rollback --version <previous-tag>`; preserve the stopped-directory
+backup and check Tonie chapters before retrying interrupted work.
+
+Open **http://xps-homelab/**. No service has been deployed merely by adding
+these files.
+
 ## Add a story
 
 1. Select a Creative Tonie on **Tonies**, then choose **Add from library** or
@@ -190,10 +275,11 @@ after a crash is preserved in the data directory's `recovery` folder and can be
 imported again. Startup reports a missing indexed MP3 instead of silently dropping
 it from the library.
 
-This is a single-household localhost application. It has Host/Origin checks and
-mutation request tokens, but no user login. Do not expose it through port
-forwarding, a public proxy, or a LAN interface. It does not expose backend
-development/MCP management endpoints.
+By default, this is a single-household localhost application. It has Host/Origin
+checks and mutation request tokens, but no user login. The xps-homelab proxy
+configuration above makes it accessible to anyone who can reach the host, so
+use it only on a trusted private network. Never expose it to the public
+internet. It does not expose backend development/MCP management endpoints.
 
 Only download or upload material you are authorized to use.
 
