@@ -139,17 +139,26 @@ The Maven tests in Verification below remain separate from the image build.
 ### xps-homelab with deploy4j
 
 The repository includes the [ai-toolkit deploy4j skill](https://teggr.github.io/ai-toolkit/)
-and an initial `config/deploy.yml` for **ubuntu@xps-homelab**. The deploying
-machine must resolve `xps-homelab` (for example via Tailscale MagicDNS).
+and `config/deploy.yml` for **ubuntu@xps-homelab**, reached at its Tailscale
+address `100.81.113.45`. Clients must be on the tailnet to reach the service.
 It pulls `teggr/storybook-uploader` from Docker Hub, stores data in
 `/storybook-data` on the host, mounted at `/data` in the container, and is
-served by deploy4j's Traefik on port 80
-with the router rule ``Host(`xps-homelab`)``. The app accepts that Host via
-`STORYBOOK_ALLOWED_HOSTS=xps-homelab` (comma-separated exact Host header values,
+served at `https://storybook.rebelcraft.dev` by deploy4j's Traefik, with port 80
+redirecting to HTTPS on port 443. The app accepts that Host via
+`STORYBOOK_ALLOWED_HOSTS=storybook.rebelcraft.dev` (comma-separated exact Host header values,
 added to the localhost defaults) and still enforces same-origin and mutation
-token checks. **The app has no login**: anyone who can reach xps-homelab on
-port 80 can use it and its stored Tonie credentials, so keep the host on a
+token checks. **The app has no login**: anyone who can reach the service can
+use it and its stored Tonie credentials, so keep the host on a
 trusted private network.
+
+Traefik obtains and renews Let's Encrypt certificates using Porkbun DNS-01.
+Enable API access for `rebelcraft.dev` in Porkbun; no public inbound access is
+needed. Credentials belong in `traefik.env.secret`, not the app's environment
+or Docker labels. The host network intercepts direct authoritative DNS queries,
+so propagation checks use recursive resolvers instead (`disableANSChecks: true`
+and `requireAllRNS: true`). Recursive TXT checks and Let's Encrypt validation
+remain enabled. Traefik is pinned to the existing `v3.6.2` image for these options.
+It is shared with Articulate: recreating it briefly interrupts both services.
 
 Install deploy4j if needed:
 
@@ -168,6 +177,8 @@ DOCKER_USERNAME=teggr
 DOCKER_PASSWORD=<Docker Hub token>
 PRIVATE_KEY=<absolute path to SSH private key>
 PRIVATE_KEY_PASSPHRASE=<passphrase, if applicable>
+PORKBUN_API_KEY=<Porkbun API key>
+PORKBUN_SECRET_API_KEY=<Porkbun secret API key>
 ```
 
 The current config sets
@@ -175,7 +186,7 @@ The current config sets
 `KNOWN_HOSTS` is not used. For safer verification, set strict checking to true
 and configure the known-hosts path after verifying the host fingerprint through
 a trusted channel. Secret names match teggr/articulate. Do not share or commit
-the token, private key, or Tonie credentials.
+the tokens, API keys, private key, or Tonie credentials.
 
 `deploy4j setup` bootstraps missing host prerequisites and performs the first
 deployment. Run it with the published image version. On xps-homelab it may fail
@@ -198,7 +209,7 @@ The SSH user `ubuntu` needs Docker access (which is effectively root access).
 The container runs as root, matching the Articulate and Yorkshire Golf
 services, so a newly created bind-mount directory is writable without separate
 ownership setup.
-Port 80 on xps-homelab must be free for deploy4j's Traefik container. Do not
+Ports 80 and 443 on xps-homelab must be free for deploy4j's Traefik container. Do not
 change ownership of an existing library without stopping its application and
 backing up the entire directory first.
 
