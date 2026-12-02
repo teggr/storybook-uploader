@@ -7,6 +7,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.context.annotation.Import;
+import org.junit.jupiter.api.BeforeEach;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.TestContext;
@@ -23,8 +28,11 @@ import org.junit.jupiter.api.TestInstance;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"server.address=127.0.0.1", "server.port=8080", "storybook.allowed-hosts=xps-homelab"})
+@SpringBootTest(properties = {"server.address=127.0.0.1", "server.port=8080", "storybook.allowed-hosts=xps-homelab",
+        "storybook.app-origin=http://xps-homelab", "AUTH0_DOMAIN=tenant.example", "AUTH0_CLIENT_ID=client-id",
+        "AUTH0_AUDIENCE=https://api.example/", "AUTH0_ALLOWED_SUBJECTS=auth0|allowed"})
 @AutoConfigureMockMvc
+@Import(TestAuth.Configuration.class)
 @DirtiesContext
 @TestExecutionListeners(listeners = BackendIntegrationTest.Cleanup.class,
         mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
@@ -32,8 +40,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class BackendIntegrationTest {
     private static final Path root = createTempDirectory();
     @Autowired MockMvc mvc;
+    @Autowired WebApplicationContext webContext;
     @Autowired Library library;
     @Autowired Jobs jobs;
+
+    @BeforeEach
+    void setupMvc() {
+        mvc = MockMvcBuilders.webAppContextSetup(webContext).apply(springSecurity())
+                .defaultRequest(get("/").header("Authorization", "Bearer " + TestAuth.token())).build();
+    }
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -96,6 +111,66 @@ class BackendIntegrationTest {
         assertEquals("UP", Json.object(health.getContentAsString()).get("status"));
         assertEquals(403, mvc.perform(get("/actuator/health").header("Host", "evil.example"))
                 .andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void bearerAuthenticationAndAllowlistAreEnforced() throws Exception {
+        var raw = MockMvcBuilders.webAppContextSetup(webContext).apply(springSecurity()).build();
+        var config = raw.perform(get("/api/auth/config").header("Host", "localhost:8080")).andReturn().getResponse();
+        assertEquals(200, config.getStatus());
+        assertEquals(java.util.Map.of("domain", "tenant.example", "clientId", "client-id",
+                "audience", "https://api.example/"), Json.object(config.getContentAsString()));
+        for (String path : new String[] {"/api/config", "/api/library", "/api/missing", "/api/audio/123"}) {
+            assertEquals(401, raw.perform(get(path).header("Host", "localhost:8080")).andReturn().getResponse().getStatus());
+        }
+        assertEquals(401, raw.perform(post("/api/jobs").header("Host", "localhost:8080"))
+                .andReturn().getResponse().getStatus());
+        assertEquals(401, raw.perform(post("/api/auth/config").header("Host", "localhost:8080"))
+                .andReturn().getResponse().getStatus());
+        assertEquals(403, raw.perform(get("/api/config").header("Host", "localhost:8080")
+                .header("Authorization", "Bearer " + TestAuth.sign(TestAuth.claims().subject("auth0|other").build(), TestAuth.KEY)))
+                .andReturn().getResponse().getStatus());
+        assertEquals(403, raw.perform(post("/api/jobs").header("Host", "localhost:8080")
+                .header("Authorization", "Bearer " + TestAuth.token())).andReturn().getResponse().getStatus());
+        assertEquals(200, raw.perform(get("/api/config").header("Host", "localhost:8080")
+                .header("Authorization", "Bearer " + TestAuth.token())).andReturn().getResponse().getStatus());
+
+        var invalid = java.util.List.of(
+                "not-a-jwt",
+                TestAuth.hmacToken(),
+                TestAuth.sign(TestAuth.claims().build(), TestAuth.key()),
+                TestAuth.sign(TestAuth.claims().issuer("https://other.example/").build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().audience(java.util.List.of()).build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().audience("client-id").build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().audience(java.util.List.of("client-id", "https://api.example/")).build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().subject(null).build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().subject("").build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().expirationTime(null).build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().expirationTime(java.util.Date.from(java.time.Instant.now().minusSeconds(1))).build(), TestAuth.KEY),
+                TestAuth.sign(TestAuth.claims().notBeforeTime(java.util.Date.from(java.time.Instant.now().plusSeconds(120))).build(), TestAuth.KEY));
+        for (String token : invalid) {
+            var response = raw.perform(get("/api/config").header("Host", "localhost:8080")
+                    .header("Authorization", "Bearer " + token)).andReturn().getResponse();
+            assertEquals(401, response.getStatus());
+            assertFalse(response.getContentAsString().contains(token));
+        }
+    }
+
+    @Test
+    void proxyOriginIsExplicitAndForwardingHeadersAreIgnored() throws Exception {
+        var env = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("STORYBOOK_ALLOWED_HOSTS", "app.example")
+                .withProperty("STORYBOOK_APP_ORIGIN", "https://app.example");
+        var security = new LocalSecurity(new AppSettings(env));
+        var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/config");
+        request.addHeader("Host", "app.example");
+        request.addHeader("Origin", "https://app.example");
+        request.addHeader("X-Forwarded-Proto", "http");
+        assertDoesNotThrow(() -> security.checkOrigin(request));
+        request.removeHeader("Origin");
+        request.addHeader("Origin", "http://app.example");
+        request.addHeader("Forwarded", "proto=http;host=app.example");
+        assertThrows(Problem.class, () -> security.checkOrigin(request));
     }
 
     @Test

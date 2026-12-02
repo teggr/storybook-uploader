@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "test:auth": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "@auth0/auth0-spa-js": "2.31.0"
+  }
+}

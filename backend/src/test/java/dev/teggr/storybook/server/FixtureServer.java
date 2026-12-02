@@ -30,9 +30,11 @@ final class FixtureServer implements AutoCloseable {
         this.port = port;
         this.media = media;
         this.tonies = tonies;
-        properties = Map.of("storybook.data", data.toAbsolutePath().toString(),
+        var fixtureProperties = new java.util.HashMap<String, Object>(TestAuth.PROPERTIES);
+        fixtureProperties.putAll(Map.of("storybook.data", data.toAbsolutePath().toString(),
                 "storybook.web-root", web.toAbsolutePath().toString(), "server.port", port,
-                "server.address", "127.0.0.1", "spring.main.banner-mode", "off");
+                "server.address", "127.0.0.1", "spring.main.banner-mode", "off"));
+        properties = Map.copyOf(fixtureProperties);
         var mock = new AnnotationConfigWebApplicationContext();
         mock.setServletContext(new MockServletContext());
         mock.getEnvironment().getPropertySources().addFirst(new MapPropertySource("fixture", properties));
@@ -67,6 +69,7 @@ final class FixtureServer implements AutoCloseable {
 
     Response handle(Request request) throws Exception {
         var builder = MockMvcRequestBuilders.request(request.method, URI.create(request.target)).content(request.body);
+        builder.header("Authorization", "Bearer " + TestAuth.token());
         request.headers.forEach(builder::header);
         builder.with(incoming -> { incoming.setLocalPort(port); return incoming; });
         var result = mvc.perform(builder).andReturn();
@@ -93,7 +96,7 @@ final class FixtureServer implements AutoCloseable {
 
     @TestConfiguration
     @EnableAutoConfiguration(exclude = UserDetailsServiceAutoConfiguration.class)
-    @Import({Services.class, AppSettings.class, LocalSecurity.class, RequestBodies.class,
+    @Import({Services.class, AppSettings.class, AuthSettings.class, AuthController.class, BrowserFixtureAuth.class, TestAuth.Configuration.class, LocalSecurity.class, RequestBodies.class,
             SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             ConfigController.class, YouTubeController.class, TonieController.class,
             JobsController.class, LibraryController.class, WebController.class})

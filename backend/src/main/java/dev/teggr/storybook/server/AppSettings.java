@@ -1,6 +1,7 @@
 package dev.teggr.storybook.server;
 
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +21,7 @@ final class AppSettings {
     final long maxFileBytes;
     final long maxRequestBytes;
     final Set<String> allowedHosts;
+    final String appOrigin;
 
     AppSettings(Environment env) throws UnknownHostException {
         port = Integer.parseInt(value(env, "8080", "server.port", "PORT", "cn1.server.port", "CN1_SERVER_PORT"));
@@ -40,6 +42,22 @@ final class AppSettings {
         if (maxFileBytes < MediaTools.MAX_BYTES || maxRequestBytes < 251L * 1024 * 1024)
             throw new IllegalArgumentException("Multipart limits must allow a 250 MiB file and at least a 251 MiB request.");
         allowedHosts = allowedHosts(value(env, "", "storybook.allowed-hosts", "STORYBOOK_ALLOWED_HOSTS"));
+        String origin = value(env, "", "storybook.app-origin", "STORYBOOK_APP_ORIGIN");
+        appOrigin = origin.isEmpty() ? null : appOrigin(origin);
+    }
+
+    static String appOrigin(String value) {
+        try {
+            URI uri = URI.create(value);
+            if (!Set.of("http", "https").contains(uri.getScheme()) || uri.getHost() == null
+                    || uri.getUserInfo() != null || uri.getRawPath() == null || !uri.getRawPath().isEmpty()
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getPort() > 65535
+                    || uri.getPort() == 0 || !value.equals(uri.getScheme() + "://" + uri.getRawAuthority()))
+                throw new IllegalArgumentException();
+            return value;
+        } catch (IllegalArgumentException error) {
+            throw new IllegalArgumentException("STORYBOOK_APP_ORIGIN must be an HTTP(S) origin without a path.");
+        }
     }
 
     // Extra exact Host header values (e.g. a reverse-proxy hostname) accepted alongside localhost.

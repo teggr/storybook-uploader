@@ -11,11 +11,26 @@
     <dependency><groupId>dev.teggr.storybook</groupId><artifactId>storybook-common</artifactId><version>${project.version}</version></dependency>
   </dependencies>
   <build><resources><resource><directory>src/main/javascript</directory></resource></resources><plugins>
+    <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version>
+      <executions><execution><id>install-auth-sdk</id><phase>generate-resources</phase><goals><goal>exec</goal></goals>
+        <configuration><executable>npm</executable><arguments><argument>ci</argument><argument>--ignore-scripts</argument><argument>--no-audit</argument><argument>--no-fund</argument></arguments></configuration>
+      </execution></executions>
+    </plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version>
       <executions><execution><id>default-jar</id><phase>none</phase></execution></executions>
     </plugin>
     <plugin><groupId>com.codenameone</groupId><artifactId>codenameone-maven-plugin</artifactId>
       <executions><execution><id>build-javascript</id><phase>package</phase><goals><goal>build</goal></goals></execution></executions>
+    </plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-antrun-plugin</artifactId><version>3.1.0</version>
+      <executions><execution><id>package-auth-sdk</id><phase>package</phase><goals><goal>run</goal></goals>
+        <configuration><target>
+          <zip destfile="${project.build.directory}/${project.artifactId}-${project.version}.zip" update="true">
+            <zipfileset dir="${project.basedir}/node_modules/@auth0/auth0-spa-js/dist" includes="auth0-spa-js.production.js"/>
+            <zipfileset file="${project.basedir}/node_modules/@auth0/auth0-spa-js/LICENSE" fullpath="auth0-spa-js-LICENSE"/>
+          </zip>
+        </target></configuration>
+      </execution></executions>
     </plugin>
   </plugins></build>
 </project>

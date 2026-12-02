@@ -8,3 +8,4 @@ storybook-export/
 *.local.properties
 .idea/
 *.log
+node_modules/

@@ -9,6 +9,7 @@ interfaces and should be published only through a trusted, restricted route.
 ## Prerequisites
 
 * JDK 17 or newer. The included Maven wrapper downloads Maven.
+* Node.js and npm for the browser build (the pinned Auth0 SPA SDK is installed by Maven).
 * [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube preview/download.
 * [ffmpeg and ffprobe](https://ffmpeg.org) for MP3 conversion and validation.
 * Your my.tonies.com username/password for managing and uploading to Tonies.
@@ -27,7 +28,8 @@ $version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evalu
 java -jar ".\backend\target\storybook-backend-$version.jar"
 ```
 
-Open **http://localhost:8080/** and enter your Tonie credentials when prompted.
+Configure authentication as described below, then open **http://localhost:8080/**,
+sign in, and enter your Tonie credentials when prompted.
 Stop the backend with Ctrl+C. Use **Change Tonie account** on the Tonies page to
 replace them. A failed connection retains the saved credentials so you can retry
 or edit them.
@@ -41,7 +43,7 @@ JSON requests are limited to 16 KiB, including chunked requests. `PORT` override
 
 The frontend is real Codename One Java/CSS, compiled locally to JavaScript. No
 Codename One cloud-build account is required. Its small browser-native bridge
-handles only the browser file chooser/import transport and audio playback.
+handles browser authentication, file chooser/import transport and audio playback.
 The backend uses Spring MVC, constructor injection, Jakarta request validation,
 Spring Security, and Spring JDBC with one SQLite connection. Shared JSON contracts
 remain framework-neutral. The library opens its connection only after acquiring
@@ -80,6 +82,68 @@ Explicit Spring settings take precedence over legacy aliases, then defaults appl
 Legacy `CN1_SERVER_PORT`, `CN1_SERVER_ADDRESS`, and `CN1_WEBAPP_ROOT` (and their
 dotted property equivalents) are supported too.
 
+### Authentication and access
+
+The browser is an Auth0 **SPA** public client using Authorization Code with
+PKCE. No client secret is needed or supported. Configure these environment
+variables before starting the backend:
+
+| Variable | Value |
+| --- | --- |
+| `AUTH0_DOMAIN` | `<your-auth0-tenant>.auth0.com`; alternatively set `AUTH0_ISSUER` to `https://<your-auth0-tenant>.auth0.com/` |
+| `AUTH0_CLIENT_ID` | Storybook SPA client ID |
+| `AUTH0_AUDIENCE` | `https://storybook.rebelcraft.dev/api` |
+| `AUTH0_ALLOWED_SUBJECTS` | Comma-separated exact Auth0 user IDs (`sub`), for users allowed to use the shared library and Tonie account |
+| `STORYBOOK_APP_ORIGIN` | External browser origin, e.g. `https://storybook.rebelcraft.dev` behind the proxy |
+
+Set at least one allowed subject explicitly. The backend fails closed if
+authentication configuration or the allowlist is missing. Subjects are matched
+only after validating the issuer and token, so identity is identified by issuer
+and subject, not email. The library, jobs, and stored Tonie credentials are
+shared application data; an allowed user can manage all of them. There is no
+per-user library or role system.
+
+The Auth0 registration must enable Authorization Code and configure the API
+identifier as the audience above, with RS256 signing. The production callback,
+logout URL, and web origin remain `https://storybook.rebelcraft.dev`. No custom
+API permissions are required. For local browser development, preferably use a
+separate development SPA client and explicitly add `http://localhost:8080` as
+an allowed callback URL, logout URL, and web origin in that client's Auth0
+settings; otherwise add those exact URLs to the Storybook client. Set the same
+variables locally, with `STORYBOOK_APP_ORIGIN=http://localhost:8080`. Use HTTPS
+for deployed access. If using a different local port, register and configure
+that exact origin instead.
+
+For example, set these in the PowerShell session before running the local jar
+or Docker command (replace the placeholders):
+
+```powershell
+$env:AUTH0_DOMAIN = '<your-auth0-tenant>.auth0.com'
+$env:AUTH0_CLIENT_ID = '<development-spa-client-id>'
+$env:AUTH0_AUDIENCE = 'https://storybook.rebelcraft.dev/api'
+$env:AUTH0_ALLOWED_SUBJECTS = '<allowed-auth0-subject>'
+$env:STORYBOOK_APP_ORIGIN = 'http://localhost:8080'
+```
+
+Static browser assets, `/`, `/api/auth/config` and the health endpoint remain
+public. All other `/api/**` endpoints, including library listings, audio,
+artwork, uploads, credentials, and jobs, require a valid access token for the
+configured audience and an allowed subject. There is no public share feature.
+The backend retains Host, Origin and mutation-token checks; bearer requests are
+not converted to cookie sessions. Logout clears local authentication and calls
+Auth0 logout; it does not promise to end every SSO session.
+
+To smoke-test with the real tenant after deployment:
+
+1. Verify the configured domain, client ID, audience, allowed subject and
+   HTTPS origin, then open the application and sign in as an allowed user.
+2. Verify library listing, artwork, audio playback, MP3 import and a management
+   action. Confirm a direct unauthenticated API request is rejected.
+3. Sign out and confirm protected operations no longer work; sign in with a
+   tenant user absent from the allowlist and confirm access is denied.
+4. Cancel a login or let a session expire, then confirm the app offers a safe
+   way to sign in again. Do not copy tokens into logs or issue reports.
+
 `spring.servlet.multipart.max-file-size` must allow at least 250 MiB and
 `spring.servlet.multipart.max-request-size` at least 251 MiB; application imports
 remain capped at 250 MiB even if these allowances are higher.
@@ -112,6 +176,8 @@ WAL files), jobs, credentials, staging, and recovery files outside the container
 $data = New-Item -ItemType Directory -Force .\data
 docker run -d --name storybook --stop-timeout 30 `
   -p 127.0.0.1:8080:8080 `
+  -e AUTH0_DOMAIN -e AUTH0_CLIENT_ID -e AUTH0_AUDIENCE `
+  -e AUTH0_ALLOWED_SUBJECTS -e STORYBOOK_APP_ORIGIN `
   --mount "type=bind,source=$($data.FullName),target=/data" `
   "teggr/storybook-uploader:$version"
 ```
@@ -129,8 +195,7 @@ The container listens on `0.0.0.0` internally with explicit
 `STORYBOOK_CONTAINER=true`; desktop runs still require loopback. Host, Origin,
 and mutation-token checks remain enabled. Publish on host **127.0.0.1** as shown,
 not on all interfaces. If choosing another port, set `PORT` and use that same
-port on both sides of the mapping. This image does not add remote login or
-reverse-proxy access; those require a separate access configuration.
+port on both sides of the mapping. Configure authentication and the origin before allowing remote access.
 
 Application data and local settings are excluded from both Docker CLI and Maven
 build contexts. The image does not contain your existing library or credentials.
@@ -144,12 +209,11 @@ address `100.81.113.45`. Clients must be on the tailnet to reach the service.
 It pulls `teggr/storybook-uploader` from Docker Hub, stores data in
 `/storybook-data` on the host, mounted at `/data` in the container, and is
 served at `https://storybook.rebelcraft.dev` by deploy4j's Traefik, with port 80
-redirecting to HTTPS on port 443. The app accepts that Host via
+redirecting to HTTPS on port 443. DNS and network routing must resolve that
+hostname to the reachable Traefik endpoint. The app accepts that Host via
 `STORYBOOK_ALLOWED_HOSTS=storybook.rebelcraft.dev` (comma-separated exact Host header values,
-added to the localhost defaults) and still enforces same-origin and mutation
-token checks. **The app has no login**: anyone who can reach the service can
-use it and its stored Tonie credentials, so keep the host on a
-trusted private network.
+added to the localhost defaults), validates the configured HTTPS origin, and
+requires authentication and an explicit subject allowlist for API access.
 
 Traefik obtains and renews Let's Encrypt certificates using Porkbun DNS-01.
 Enable API access for `rebelcraft.dev` in Porkbun; no public inbound access is
@@ -179,6 +243,9 @@ PRIVATE_KEY=<absolute path to SSH private key>
 PRIVATE_KEY_PASSPHRASE=<passphrase, if applicable>
 PORKBUN_API_KEY=<Porkbun API key>
 PORKBUN_SECRET_API_KEY=<Porkbun secret API key>
+AUTH0_DOMAIN=<your-auth0-tenant>.auth0.com
+AUTH0_CLIENT_ID=<storybook-spa-client-id>
+AUTH0_ALLOWED_SUBJECTS=<allowed-auth0-subject>
 ```
 
 The current config sets
@@ -277,7 +344,7 @@ git commit -am "Set snapshot version $next"
 # git push --follow-tags
 ```
 
-Open **http://xps-homelab/** after the host has been provisioned and the app
+Open **https://storybook.rebelcraft.dev/** after the host has been provisioned and the app
 deployed.
 
 ## Add a story
@@ -308,6 +375,8 @@ verifies its MP3 container, audio codec, and duration rather than trusting its e
 a library file never deletes chapters already uploaded to a Tonie. Sort the library
 by recently added or title. New YouTube downloads save the creator and thumbnail
 locally when available; older entries and imported MP3s use fallback artwork.
+Authenticated playback downloads the MP3 into browser memory before playing;
+large files can take longer to start and require substantial memory.
 If artwork cannot be saved, the audio is retained and the job displays a warning.
 Finished activity can be dismissed from the page.
 
@@ -339,11 +408,9 @@ after a crash is preserved in the data directory's `recovery` folder and can be
 imported again. Startup reports a missing indexed MP3 instead of silently dropping
 it from the library.
 
-By default, this is a single-household localhost application. It has Host/Origin
-checks and mutation request tokens, but no user login. The xps-homelab proxy
-configuration above makes it accessible to anyone who can reach the host, so
-use it only on a trusted private network. Never expose it to the public
-internet. It does not expose backend development/MCP management endpoints.
+This remains a single-household application with shared data and credentials,
+not a multi-tenant service. Restrict its network exposure as well as its
+subject allowlist. It does not expose backend development/MCP management endpoints.
 
 Only download or upload material you are authorized to use.
 
@@ -352,11 +419,18 @@ Only download or upload material you are authorized to use.
 `scripts\StorybookMigrate.java` copies every story from one running service to another
 in two separate phases, using [JBang](https://www.jbang.dev/) and each service's HTTP API.
 Neither phase stops either service, and both can be repeated safely.
+For an authenticated service, supply a short-lived access token for its API in
+the process environment as `STORYBOOK_ACCESS_TOKEN` for each phase; use the
+source's token for export and the target's token for import. Obtain it through
+a trusted OAuth flow for the configured audience and allowed subject. Do not
+put it in command history, source files, or logs, and remove the environment
+variable afterward. The utility accepts HTTPS or loopback HTTP URLs only.
+Existing unauthenticated services can still be used without the variable.
 
 | Phase | Command | Effect |
 | --- | --- | --- |
 | 1. Export | `jbang scripts\StorybookMigrate.java export http://localhost:8080 .\storybook-export` | Read-only against the source. Writes `audio\<id>.mp3`, `artwork\<id>.jpg` and `manifest.json` (titles, durations, created time, source URL, creator, SHA-256) to the export directory. Re-running only downloads what is missing. |
-| 2. Import | `jbang scripts\StorybookMigrate.java import http://xps-homelab .\storybook-export` | Verifies the export files, then restores each item to the target through `POST /api/library/restore` with its original ID and metadata. IDs the target already has are skipped, nothing is overwritten or deleted, and every item is checked on the target at the end. The exit code is non-zero if anything failed. |
+| 2. Import | `jbang scripts\StorybookMigrate.java import https://storybook.rebelcraft.dev .\storybook-export` | Verifies the export files, then restores each item to the target through `POST /api/library/restore` with its original ID and metadata. IDs the target already has are skipped, nothing is overwritten or deleted, and every item is checked on the target at the end. The exit code is non-zero if anything failed. |
 
 Add `--dry-run` to the import to list what would be imported without changing the target.
 `storybook-export\` is git-ignored; delete it once you are happy with the hosted copy.
@@ -380,6 +454,8 @@ the MP3s and `library.db` with its `-wal`/`-shm` files, start it again).
 
 ```powershell
 .\mvnw.cmd '-Dcodename1.platform=backend' test
+npm --prefix javascript ci --ignore-scripts
+npm --prefix javascript run test:auth
 .\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
 .\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' -Pdistribution package
 ```
@@ -399,7 +475,8 @@ An explicit **test-only** browser fixture can exercise the UI without credential
 
 It serves http://localhost:18080/ after building/staging the frontend as above.
 All fixture stories/characters are labelled `TEST`; YouTube work and Tonie uploads
-are simulated. It uses separate throwaway data under the backend build directory.
+are simulated. Its test-only sign-in and token issuer are simulated too; it uses
+separate throwaway data under the backend build directory.
 The fixture is not included in the production backend artifact. A fixture pass
 does not establish that a real Tonie account upload succeeds.
 

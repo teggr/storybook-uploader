@@ -37,7 +37,7 @@ import java.util.UUID;
  * Moves a storybook-uploader library between services in two separate phases.
  *
  *   jbang scripts/StorybookMigrate.java export http://localhost:8080 ./storybook-export
- *   jbang scripts/StorybookMigrate.java import http://xps-homelab ./storybook-export [--dry-run]
+ *   jbang scripts/StorybookMigrate.java import https://storybook.rebelcraft.dev ./storybook-export [--dry-run]
  *
  * Export only reads from the source service. Import only adds items to the target (existing IDs are
  * skipped) and never deletes anything, so both phases can be repeated safely. Tonie credentials are
@@ -65,6 +65,17 @@ public class StorybookMigrate {
             System.exit(2);
         }
         String base = positional.get(1).replaceAll("/+$", "");
+        String accessToken = System.getenv("STORYBOOK_ACCESS_TOKEN");
+        URI endpoint = URI.create(base);
+        if (endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getQuery() != null
+                || endpoint.getFragment() != null
+                || (!"https".equalsIgnoreCase(endpoint.getScheme())
+                    && !("http".equalsIgnoreCase(endpoint.getScheme())
+                        && List.of("localhost", "127.0.0.1", "::1").contains(endpoint.getHost().toLowerCase())))) {
+            System.err.println("Use an HTTPS service URL, or HTTP on localhost.");
+            System.exit(2);
+        }
+        bearer = accessToken == null ? "" : accessToken.trim();
         Path dir = Path.of(positional.get(2)).toAbsolutePath().normalize();
         int failures;
         try {
@@ -73,7 +84,16 @@ public class StorybookMigrate {
             System.err.println("ERROR: " + (e.getMessage() != null ? e.getMessage() : e));
             failures = 1;
         }
+
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    static String bearer = "";
+
+    static HttpRequest.Builder request(String url) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url));
+        if (!bearer.isEmpty()) builder.header("Authorization", "Bearer " + bearer);
+        return builder;
     }
 
     // ---- Phase 1: export (read-only against the source service) ----
@@ -127,7 +147,7 @@ public class StorybookMigrate {
 
     /** Downloads to a .part file, verifies the size when known, and returns the SHA-256 of the content. */
     static String download(String url, Path target, long expectedBytes) throws Exception {
-        HttpResponse<InputStream> response = HTTP.send(HttpRequest.newBuilder(URI.create(url))
+        HttpResponse<InputStream> response = HTTP.send(request(url)
                 .timeout(Duration.ofMinutes(30)).GET().build(), BodyHandlers.ofInputStream());
         try (InputStream body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode() + " from " + url);
@@ -264,7 +284,7 @@ public class StorybookMigrate {
         write(tail, "--" + boundary + "--\r\n");
         byte[] headBytes = head.toByteArray(), tailBytes = tail.toByteArray();
         long length = headBytes.length + Files.size(mp3) + tailBytes.length;
-        return HttpRequest.newBuilder(URI.create(base + "/api/library/restore"))
+        return request(base + "/api/library/restore")
                 .timeout(Duration.ofMinutes(30))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header("X-Storybook-Token", token)
@@ -286,7 +306,7 @@ public class StorybookMigrate {
     }
 
     static JsonNode getJson(String url) throws Exception {
-        HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(URI.create(url))
+        HttpResponse<String> response = HTTP.send(request(url)
                 .timeout(Duration.ofSeconds(60)).GET().build(), BodyHandlers.ofString());
         if (response.statusCode() != 200)
             throw new IOException("HTTP " + response.statusCode() + " from " + url + ": " + response.body());

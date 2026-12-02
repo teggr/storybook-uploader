@@ -37,6 +37,12 @@ env:
     SERVER_ADDRESS: 0.0.0.0
     PORT: "8080"
     STORYBOOK_ALLOWED_HOSTS: storybook.rebelcraft.dev
+    STORYBOOK_APP_ORIGIN: https://storybook.rebelcraft.dev
+    AUTH0_AUDIENCE: https://storybook.rebelcraft.dev/api
+  secret:
+    - AUTH0_DOMAIN
+    - AUTH0_CLIENT_ID
+    - AUTH0_ALLOWED_SUBJECTS
 
 volumes:
   - /storybook-data:/data

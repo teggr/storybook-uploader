@@ -38,7 +38,7 @@ public class LocalSecurity extends OncePerRequestFilter {
         try {
             checkOrigin(request);
             if (request.getRequestURI().startsWith(Protocol.API)) response.setHeader("Cache-Control", "no-store");
-            else {
+            else if (!request.getRequestURI().equals("/actuator/health")) {
                 if (!Set.of("GET", "HEAD").contains(request.getMethod()))
                     throw new Problem(405, "Method not allowed.");
                 if (!webAvailable) {
@@ -70,15 +70,23 @@ public class LocalSecurity extends OncePerRequestFilter {
                 && !settings.allowedHosts.contains(normalized))
             throw new Problem(403, "Use the localhost application address.");
         String origin = request.getHeader("Origin");
-        if (origin != null && !origin.equals("http://" + host))
+        boolean localHost = Set.of("localhost:" + port, "127.0.0.1:" + port).contains(normalized);
+        boolean localOrigin = localHost && origin != null && origin.equals("http://" + host);
+        boolean configuredOrigin = settings.appOrigin != null && origin != null
+                && origin.equals(settings.appOrigin)
+                && normalized.equals(java.net.URI.create(settings.appOrigin).getRawAuthority().toLowerCase(Locale.ROOT));
+        if (origin != null && !localOrigin && !configuredOrigin)
             throw new Problem(403, "Cross-origin access is not allowed.");
-        if (!Set.of("GET", "HEAD").contains(request.getMethod())
-                && !token.equals(request.getHeader(Protocol.TOKEN_HEADER)))
-            throw new Problem(403, "Reload the app to obtain a valid request token.");
         boolean navigation = "GET".equals(request.getMethod()) && !request.getRequestURI().startsWith(Protocol.API)
                 && "navigate".equals(request.getHeader("Sec-Fetch-Mode"))
                 && "document".equals(request.getHeader("Sec-Fetch-Dest"));
         if ("cross-site".equals(request.getHeader("Sec-Fetch-Site")) && !navigation)
             throw new Problem(403, "Cross-site access is not allowed.");
+    }
+
+    void checkToken(HttpServletRequest request) {
+        if (!Set.of("GET", "HEAD").contains(request.getMethod())
+                && !token.equals(request.getHeader(Protocol.TOKEN_HEADER)))
+            throw new Problem(403, "Reload the app to obtain a valid request token.");
     }
 }

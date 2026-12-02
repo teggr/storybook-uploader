@@ -42,6 +42,39 @@ class ServerTest {
             assertThrows(IllegalArgumentException.class, () -> new AppSettings(new MockEnvironment()
                     .withProperty("STORYBOOK_ALLOWED_HOSTS", invalid)), invalid);
     }
+    @Test void authConfigurationFailsClosed() {
+        assertThrows(IllegalStateException.class, () -> new AuthSettings(new MockEnvironment()));
+        var env = new MockEnvironment();
+        TestAuth.PROPERTIES.forEach((key, value) -> env.setProperty(key, value.toString()));
+        assertEquals("https://tenant.example/", new AuthSettings(env).issuer);
+        env.setProperty("AUTH0_ALLOWED_SUBJECTS", " , ");
+        assertThrows(IllegalStateException.class, () -> new AuthSettings(env));
+        env.setProperty("AUTH0_ALLOWED_SUBJECTS", "auth0|allowed");
+        env.setProperty("AUTH0_AUDIENCE", "client-id");
+        assertThrows(IllegalStateException.class, () -> new AuthSettings(env));
+        env.setProperty("AUTH0_AUDIENCE", "api");
+        env.setProperty("AUTH0_ISSUER", "https://other.example/");
+        assertThrows(IllegalStateException.class, () -> new AuthSettings(env));
+        for (String origin : new String[] {"https://example/path", "https://user@example", "https://example/", "https://example?x=1"}) {
+            assertThrows(IllegalArgumentException.class, () -> AppSettings.appOrigin(origin));
+        }
+    }
+    @Test void browserFixtureServesOfflineAuthWithCryptographicallyValidToken() throws Exception {
+        Files.createDirectories(root.resolve("web"));
+        Files.writeString(root.resolve("web/index.html"), "fixture");
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
+            var headers = Map.of("Host", "localhost:8080");
+            var sdk = server.handle(request("GET", "/auth0-spa-js.production.js", headers));
+            assertEquals(200, sdk.getStatus());
+            assertTrue(new String(sdk.getBody(), java.nio.charset.StandardCharsets.UTF_8).contains("/fixture-token"));
+            var token = server.handle(request("GET", "/fixture-token", headers));
+            assertEquals(200, token.getStatus());
+            var env = new MockEnvironment();
+            TestAuth.PROPERTIES.forEach((key, value) -> env.setProperty(key, value.toString()));
+            var decoder = new TestAuth.Configuration().testJwtDecoder(new AuthSettings(env));
+            assertEquals(TestAuth.SUBJECT, decoder.decode(new String(token.getBody(), java.nio.charset.StandardCharsets.UTF_8)).getSubject());
+        }
+    }
     @Test void requiresSameOriginHostAndMutationToken() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
             assertEquals(403, server.handle(request("GET", "/api/config", Map.of("Host", "evil.example"))).getStatus());
@@ -83,7 +116,7 @@ class ServerTest {
                 servletRequest("GET", "/api/config", Map.of("Host", "192.168.1.10:8080")))).status);
         assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(
                 servletRequest("GET", "/api/config", Map.of("Host", "localhost:8080", "Origin", "https://evil.example")))).status);
-        assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(
+        assertEquals(403, assertThrows(Problem.class, () -> security.checkToken(
                 servletRequest("POST", "/api/jobs", Map.of("Host", "localhost:8080")))).status);
         properties.setProperty("cn1.server.address", "192.168.1.10");
         assertThrows(IllegalStateException.class, () -> new AppSettings(properties));
@@ -100,20 +133,20 @@ class ServerTest {
             server.start();
             HttpClient client = HttpClient.newHttpClient();
             URI audio = URI.create("http://127.0.0.1:" + port + "/api/audio/" + id);
-            HttpRequest range = HttpRequest.newBuilder(audio).header("Range", "bytes=1-3").GET().build();
+            HttpRequest range = HttpRequest.newBuilder(audio).header("Authorization", "Bearer " + TestAuth.token()).header("Range", "bytes=1-3").GET().build();
             HttpResponse<byte[]> response = client.send(range, HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(206, response.statusCode());
             assertEquals("bytes 1-3/6", response.headers().firstValue("Content-Range").orElseThrow());
             assertArrayEquals("bcd".getBytes(java.nio.charset.StandardCharsets.UTF_8), response.body());
-            HttpRequest head = HttpRequest.newBuilder(audio).header("Range", "bytes=1-3")
+            HttpRequest head = HttpRequest.newBuilder(audio).header("Authorization", "Bearer " + TestAuth.token()).header("Range", "bytes=1-3")
                     .method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
             response = client.send(head, HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(206, response.statusCode());
             assertEquals(0, response.body().length);
-            response = client.send(HttpRequest.newBuilder(audio).header("Range", "bytes=-2").GET().build(),
+            response = client.send(HttpRequest.newBuilder(audio).header("Authorization", "Bearer " + TestAuth.token()).header("Range", "bytes=-2").GET().build(),
                     HttpResponse.BodyHandlers.ofByteArray());
             assertArrayEquals("ef".getBytes(java.nio.charset.StandardCharsets.UTF_8), response.body());
-            response = client.send(HttpRequest.newBuilder(audio).header("Range", "bytes=99-").GET().build(),
+            response = client.send(HttpRequest.newBuilder(audio).header("Authorization", "Bearer " + TestAuth.token()).header("Range", "bytes=99-").GET().build(),
                     HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(416, response.statusCode());
             assertEquals("bytes */6", response.headers().firstValue("Content-Range").orElseThrow());
@@ -131,7 +164,8 @@ class ServerTest {
             server.start();
             URI base = URI.create("http://127.0.0.1:" + port);
             HttpClient client = HttpClient.newHttpClient();
-            var config = client.send(HttpRequest.newBuilder(base.resolve("/api/config")).GET().build(),
+            var config = client.send(HttpRequest.newBuilder(base.resolve("/api/config"))
+                            .header("Authorization", "Bearer " + TestAuth.token()).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             String token = Json.text(Json.object(config.body()), "token");
             Path file = root.resolve("limit.mp3");
@@ -145,6 +179,7 @@ class ServerTest {
                         HttpRequest.BodyPublishers.ofFile(file), HttpRequest.BodyPublishers.ofString(suffix));
                 var upload = HttpRequest.newBuilder(base.resolve("/api/library"))
                         .timeout(java.time.Duration.ofSeconds(60))
+                        .header("Authorization", "Bearer " + TestAuth.token())
                         .header("X-Storybook-Token", token).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(body).build();
                 var result = client.send(upload, HttpResponse.BodyHandlers.ofString());
@@ -155,6 +190,7 @@ class ServerTest {
             }
             byte[] oversized = ("{\"url\":\"" + "x".repeat(16_384) + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
             var chunked = HttpRequest.newBuilder(base.resolve("/api/preview")).header("X-Storybook-Token", token)
+                    .header("Authorization", "Bearer " + TestAuth.token())
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(oversized))).build();
             var result = client.send(chunked, HttpResponse.BodyHandlers.ofString());
