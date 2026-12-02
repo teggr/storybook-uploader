@@ -2,6 +2,7 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
+const http = require("node:http");
 const source = fs.readFileSync("src/main/javascript/dev_teggr_storybook_BrowserTools.js", "utf8");
 
 function harness(options = {}) {
@@ -43,7 +44,7 @@ function harness(options = {}) {
     URLClass.createObjectURL = () => "blob:local";
     URLClass.revokeObjectURL = url => calls.revoked.push(url);
     const context = {
-        window, URL: URLClass, URLSearchParams, XMLHttpRequest: Xhr,
+        window, URL: URLClass, URLSearchParams, AbortController, XMLHttpRequest: Xhr,
         FormData: class { append(k, v) { this[k] = v; } },
         Audio: class { constructor(src) { this.src = src; calls.audio = this; } play() { return Promise.resolve(); } pause() {} },
         document: {title: "Storybook", createElement: tag => {
@@ -146,4 +147,95 @@ test("a token arriving after logout is never delivered", async () => {
     await h.invoke("logout_");
     resolveToken("old-token");
     assert.match(await pending, /^ERROR:/);
+});
+
+for (const action of ["stopAudio_", "cancelOperations_", "logout_", "replace"]) {
+    test(`${action} aborts the in-flight audio response body`, async () => {
+        const h = harness({fetch: async (url, init) => ({
+            ok: true, status: 200,
+            blob: () => new Promise((resolve, reject) => {
+                if (init.signal.aborted) reject(new Error("aborted"));
+                else init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+            })
+        })});
+        await h.invoke("initializeAuth_");
+        await h.invoke("play__java_lang_String", "/api/audio/1");
+        await new Promise(resolve => setImmediate(resolve));
+        const first = h.calls.fetch[1];
+        assert.equal(first.init.signal.aborted, false);
+        if (action === "replace") await h.invoke("play__java_lang_String", "/api/audio/2");
+        else await h.invoke(action);
+        assert.equal(first.init.signal.aborted, true);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(h.calls.audio, undefined);
+        assert.equal(await h.invoke("audioStatus_"), action === "replace" ? "LOADING" : "");
+        if (action === "replace") {
+            assert.equal(h.calls.fetch[2].init.signal.aborted, false);
+            await h.invoke("stopAudio_");
+            assert.equal(h.calls.fetch[2].init.signal.aborted, true);
+        }
+    });
+}
+
+test("stopping while token acquisition is pending prevents a later request", async () => {
+    let resolveToken;
+    const h = harness({getToken: () => new Promise(resolve => { resolveToken = resolve; })});
+    await h.invoke("initializeAuth_");
+    await h.invoke("play__java_lang_String", "/api/audio/1");
+    await h.invoke("stopAudio_");
+    resolveToken("old-token");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.calls.fetch.length, 1);
+    assert.equal(await h.invoke("audioStatus_"), "");
+});
+
+test("stopping while a 401 retry token is pending prevents the retry", async () => {
+    let resolveRefresh;
+    const h = harness({
+        getToken: args => args && args.cacheMode === "off"
+            ? new Promise(resolve => { resolveRefresh = resolve; }) : "access-token",
+        fetch: async () => ({status: 401})
+    });
+    await h.invoke("initializeAuth_");
+    await h.invoke("play__java_lang_String", "/api/audio/1");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.calls.tokens.length, 2);
+    const signal = h.calls.fetch[1].init.signal;
+    await h.invoke("stopAudio_");
+    resolveRefresh("new-token");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signal.aborted, true);
+    assert.equal(h.calls.fetch.length, 2);
+    assert.equal(await h.invoke("audioStatus_"), "");
+});
+
+test("stopping aborts an actual HTTP response stream", async () => {
+    let responseClosed, responseStarted;
+    const closed = new Promise(resolve => { responseClosed = resolve; });
+    const started = new Promise(resolve => { responseStarted = resolve; });
+    const server = http.createServer((request, response) => {
+        response.writeHead(200, {"Content-Type": "audio/mpeg"});
+        response.write("audio");
+        response.on("close", responseClosed);
+        responseStarted();
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+        const h = harness({fetch: (url, init) => fetch(`http://127.0.0.1:${server.address().port}/audio`, init)});
+        await h.invoke("initializeAuth_");
+        await h.invoke("play__java_lang_String", "/api/audio/1");
+        await started;
+        await h.invoke("stopAudio_");
+        await Promise.race([
+            closed,
+            new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error("response was not aborted")), 3000);
+                closed.then(() => clearTimeout(timer));
+            })
+        ]);
+        assert.equal(await h.invoke("audioStatus_"), "");
+    } finally {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+    }
 });

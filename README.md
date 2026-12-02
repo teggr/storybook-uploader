@@ -209,7 +209,8 @@ address `100.81.113.45`. Clients must be on the tailnet to reach the service.
 It pulls `teggr/storybook-uploader` from Docker Hub, stores data in
 `/storybook-data` on the host, mounted at `/data` in the container, and is
 served at `https://storybook.rebelcraft.dev` by deploy4j's Traefik, with port 80
-redirecting to HTTPS on port 443. The app accepts that Host via
+redirecting to HTTPS on port 443. DNS and network routing must resolve that
+hostname to the reachable Traefik endpoint. The app accepts that Host via
 `STORYBOOK_ALLOWED_HOSTS=storybook.rebelcraft.dev` (comma-separated exact Host header values,
 added to the localhost defaults), validates the configured HTTPS origin, and
 requires authentication and an explicit subject allowlist for API access.
@@ -374,6 +375,8 @@ verifies its MP3 container, audio codec, and duration rather than trusting its e
 a library file never deletes chapters already uploaded to a Tonie. Sort the library
 by recently added or title. New YouTube downloads save the creator and thumbnail
 locally when available; older entries and imported MP3s use fallback artwork.
+Authenticated playback downloads the MP3 into browser memory before playing;
+large files can take longer to start and require substantial memory.
 If artwork cannot be saved, the audio is retained and the job displays a warning.
 Finished activity can be dismissed from the page.
 

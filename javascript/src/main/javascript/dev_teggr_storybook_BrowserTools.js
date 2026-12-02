@@ -1,7 +1,7 @@
 (function(exports){
 "use strict";
 var o = {}, client = null, importState = "IDLE", audio = null, audioUrl = null;
-var audioState = "", generation = 0, sessionGeneration = 0, upload = null;
+var audioState = "", generation = 0, sessionGeneration = 0, upload = null, audioFetch = null;
 
 function message(error) {
     if (error && (error.error === "login_required" || error.error === "consent_required"
@@ -73,15 +73,17 @@ function apiUrl(path) {
 }
 function clearAudio() {
     generation++;
+    if (audioFetch) { audioFetch.abort(); audioFetch = null; }
     if (audio) { audio.pause(); audio.src = ""; audio = null; }
     if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = null; }
     audioState = "";
 }
-function authorizedFetch(path, refresh) {
+function authorizedFetch(path, refresh, signal) {
     return token(refresh).catch(function() { throw new Error("AUTH_EXPIRED"); }).then(function(t) {
-        return fetch(apiUrl(path), {headers: {Authorization: "Bearer " + t}, credentials: "same-origin", cache: "no-store"});
+        if (signal.aborted) throw new Error("Audio request canceled");
+        return fetch(apiUrl(path), {headers: {Authorization: "Bearer " + t}, credentials: "same-origin", cache: "no-store", signal: signal});
     }).then(function(response) {
-        if (response.status === 401 && !refresh) return authorizedFetch(path, true);
+        if (response.status === 401 && !refresh && !signal.aborted) return authorizedFetch(path, true, signal);
         if (response.status === 401) throw new Error("AUTH_EXPIRED");
         if (!response.ok) throw new Error("Media request failed");
         return response;
@@ -183,8 +185,9 @@ o.importStatus_ = function(callback) { callback.complete(importState); };
 o.play__java_lang_String = function(path, callback) {
     clearAudio();
     var current = generation;
+    audioFetch = new AbortController();
     audioState = "LOADING";
-    authorizedFetch(path, false).then(function(r) { return r.blob(); }).then(function(blob) {
+    authorizedFetch(path, false, audioFetch.signal).then(function(r) { return r.blob(); }).then(function(blob) {
         if (current !== generation) return;
         audioUrl = URL.createObjectURL(blob);
         audio = new Audio(audioUrl);
