@@ -23,13 +23,15 @@ public final class RequestBodies extends OncePerRequestFilter {
     private static final Set<String> JSON_ROUTES = Set.of(
             "/api/preview", "/api/credentials", "/api/tonies/delete-chapter", "/api/jobs");
     private final Jobs jobs;
+    private final LocalSecurity security;
 
-    public RequestBodies(Jobs jobs) { this.jobs = jobs; }
+    public RequestBodies(Jobs jobs, LocalSecurity security) { this.jobs = jobs; this.security = security; }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         try {
+            security.checkToken(request);
             String path = request.getRequestURI();
             if ("POST".equals(request.getMethod()) && JSON_ROUTES.contains(path)) {
                 if ("/api/credentials".equals(path) || "/api/tonies/delete-chapter".equals(path)) {

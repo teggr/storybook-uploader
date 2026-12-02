@@ -28,15 +28,18 @@ public class StorybookApp extends Lifecycle {
     private String searchDraft = "", librarySort = "recent", dismissedJob = "";
     private int positionDraft = -1, videoArtworkWidth;
     private boolean wide;
-    private int previewGeneration, libraryGeneration, tonieGeneration, pollGeneration;
-    private boolean polling, busy, importing, credentialsConfigured, deletingChapter, credentialsSaving, submitting;
+    private int previewGeneration, libraryGeneration, tonieGeneration, pollGeneration, authGeneration;
+    private boolean polling, busy, importing, credentialsConfigured, deletingChapter, credentialsSaving, submitting, signedIn;
     private UITimer timer;
     private long nextPoll;
 
     @Override public void runApp() {
         browser = NativeLookup.create(BrowserTools.class);
         String origin = browser != null && browser.isSupported() ? browser.origin() : "http://localhost:8080";
-        api = new Api(origin);
+        api = new Api(origin, browser);
+        api.onExpired = () -> {
+            showSignIn("Sign-in expired. Please sign in again.", true);
+        };
         form = new Form("Storybook", new BorderLayout());
         form.getToolbar().hideToolbar();
         header = new Container(new BorderLayout());
@@ -54,7 +57,57 @@ public class StorybookApp extends Lifecycle {
         message = new SpanLabel("Connecting to your local audio library...");
         message.setUIID("Notice");
         body.add(message);
-        connect();
+        initializeAuth();
+    }
+    private void initializeAuth() {
+        final int current = ++authGeneration;
+        body.removeAll();
+        message = copy("Connecting to sign-in...", "Notice");
+        body.add(message); body.revalidate();
+        if (browser == null || !browser.isSupported()) {
+            showSignIn("Sign-in requires the browser application.", false); return;
+        }
+        CN.scheduleBackgroundTask(() -> {
+            String result = browser.initializeAuth();
+            CN.callSerially(() -> {
+                if (current != authGeneration) return;
+                if ("AUTHENTICATED".equals(result)) {
+                    signedIn = true; updateNavigation(); connect();
+                } else if ("LOGIN".equals(result)) showSignIn("Sign in to access your library.", true);
+                else showSignIn(result != null && result.startsWith("ERROR:") ? result.substring(6) : "Sign-in failed.", false);
+            });
+        });
+    }
+    private void showSignIn(String text, boolean ready) {
+        signedIn = false; api.token = "";
+        if (timer != null) { timer.cancel(); timer = null; }
+        source = null; destination = null; tonies.clear();
+        polling = false; busy = false; importing = false; submitting = false;
+        if (browser != null && browser.isSupported()) browser.cancelOperations();
+        updateNavigation();
+        body.removeAll();
+        body.add(copy("Welcome to storybook", "Hero"));
+        body.add(copy(text, "Notice"));
+        body.add(button(ready ? "Sign in" : "Retry sign-in", () -> {
+            if (!ready) { initializeAuth(); return; }
+            CN.scheduleBackgroundTask(() -> {
+                String result = browser.login();
+                if (result != null && result.startsWith("ERROR:"))
+                    CN.callSerially(() -> showSignIn(result.substring(6), true));
+            });
+        }, "Primary"));
+        body.revalidate();
+    }
+    private void logout() {
+        ++authGeneration; api.invalidate(); signedIn = false;
+        if (timer != null) { timer.cancel(); timer = null; }
+        source = null; destination = null; tonies.clear();
+        showSignIn("Signing out...", false);
+        CN.scheduleBackgroundTask(() -> {
+            String result = browser.logout();
+            CN.callSerially(() -> showSignIn(result != null && result.startsWith("ERROR:")
+                    ? result.substring(6) : "Signed out.", false));
+        });
     }
     private void connect() {
         api.call("GET", "/api/config", null, (value, error) -> {
@@ -80,9 +133,11 @@ public class StorybookApp extends Lifecycle {
     }
     private void updateNavigation() {
         nav.removeAll();
+        if (!signedIn) { nav.revalidate(); return; }
         nav.add(button("Tonies", () -> switchTab("tonies"), "tonies".equals(tab) ? "NavActive" : "NavButton"));
         nav.add(button("Library", () -> switchTab("library"), "library".equals(tab) ? "NavActive" : "NavButton"));
         nav.add(button("YouTube", () -> switchTab("youtube"), "youtube".equals(tab) ? "NavActive" : "NavButton"));
+        nav.add(button("Sign out", this::logout, "NavButton"));
         nav.revalidate();
     }
     private boolean wideLayout() {
@@ -103,7 +158,7 @@ public class StorybookApp extends Lifecycle {
         boolean next = wideLayout();
         if ("youtube".equals(tab) && videoArtwork != null && source != null
                 && videoArtworkWidth != previewWidth(next))
-            videoArtwork.setIcon(previewArtwork(Api.text(source, "thumbnail"), next));
+            loadPreviewArtwork(videoArtwork, Api.text(source, "thumbnail"), next);
         if (next == wide) return;
         wide = next;
         layoutHeader();
@@ -203,7 +258,8 @@ public class StorybookApp extends Lifecycle {
                 : sourceDescription(), "Body");
         if (video && source.containsKey("thumbnail")) {
             videoPreview.add(label("Video preview", "FieldLabel"));
-            videoArtwork = new Label(previewArtwork(Api.text(source, "thumbnail"), wide));
+            videoArtwork = new Label();
+            loadPreviewArtwork(videoArtwork, Api.text(source, "thumbnail"), wide);
             videoPreview.add(videoArtwork);
         }
         content.add(videoPreview);
@@ -552,12 +608,14 @@ public class StorybookApp extends Lifecycle {
         else if ("VALIDATING".equals(status)) notice("Checking MP3 audio and saving it to your library...");
         else if ("COMPLETE".equals(status)) { importing = false; notice("MP3 saved to your library."); loadLibrary(); }
         else if ("CANCELLED".equals(status)) { importing = false; notice("Import cancelled."); }
+        else if ("AUTH_EXPIRED".equals(status)) { api.invalidate(); api.onExpired.run(); return; }
         else if (status.startsWith("ERROR:")) { importing = false; notice(status.substring(6)); }
         updateReview();
     }
     private void checkAudio() {
         if (browser == null || !browser.isSupported()) return;
         String status = browser.audioStatus();
+        if ("AUTH_EXPIRED".equals(status)) { api.invalidate(); api.onExpired.run(); return; }
         if (status.startsWith("ERROR:")) notice(status.substring(6));
     }
     private void pollJobs() {
@@ -613,13 +671,22 @@ public class StorybookApp extends Lifecycle {
                 - Display.getInstance().convertToPixels(20);
         return Math.max(1, Math.min(Display.getInstance().convertToPixels(36), available));
     }
-    private Image previewArtwork(String path, boolean isWide) {
+    private void loadPreviewArtwork(Label target, String path, boolean isWide) {
         int width = previewWidth(isWide);
         videoArtworkWidth = width;
         int height = Math.max(1, width * 9 / 16);
-        EncodedImage placeholder = EncodedImage.createFromImage(Image.createImage(width, height, 0xf3eeea), false);
-        return URLImage.createToStorage(placeholder, "video-" + Api.text(source, "id") + "-" + width,
-                api.base + path, URLImage.RESIZE_SCALE_TO_FILL);
+        target.setIcon(Image.createImage(width, height, 0xf3eeea));
+        loadArtwork(target, path, width, height);
+    }
+    private void loadArtwork(Label target, String path, int width, int height) {
+        if (path == null || path.isEmpty()) return;
+        api.image(path, data -> {
+            if (data == null || !signedIn) return;
+            try {
+                target.setIcon(Image.createImage(data, 0, data.length).scaled(width, height));
+                if (target.getParent() != null) target.getParent().revalidate();
+            } catch (Exception ignored) {}
+        });
     }
     private Label storyArtwork(Map<String, Object> item, int widthMm, int heightMm) {
         int width = Display.getInstance().convertToPixels(widthMm);
@@ -630,13 +697,10 @@ public class StorybookApp extends Lifecycle {
         g.setColor(0x697ab0); g.fillArc(-width / 5, height * 2 / 3, width * 7 / 5, height, 0, 360);
         String path = Api.text(item, "artwork");
         if (path.isEmpty() && item.containsKey("url")) path = Api.text(item, "thumbnail");
-        Image art = fallback;
-        if (!path.isEmpty()) {
-            EncodedImage placeholder = EncodedImage.createFromImage(fallback, false);
-            art = URLImage.createToStorage(placeholder, "story-art-" + Api.text(item, "id") + "-" + width + "x" + height,
-                    api.base + path, URLImage.RESIZE_SCALE_TO_FILL);
-        }
-        Label label = new Label(art); label.setUIID("Artwork"); return label;
+        Label label = new Label(fallback);
+        label.setUIID("Artwork");
+        loadArtwork(label, path, width, height);
+        return label;
     }
     private void notice(String text) { message.setText(text); body.revalidate(); }
     private static Container card() { Container c = new Container(BoxLayout.y()); c.setUIID("Card"); return c; }

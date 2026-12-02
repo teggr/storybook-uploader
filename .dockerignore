@@ -20,5 +20,7 @@
 !common/src/**
 !javascript/
 !javascript/pom.xml
+!javascript/package.json
+!javascript/package-lock.json
 !javascript/src/
 !javascript/src/**
