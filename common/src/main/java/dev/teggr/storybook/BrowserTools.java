@@ -6,6 +6,8 @@ import com.codename1.system.NativeInterface;
 public interface BrowserTools extends NativeInterface {
     String origin();
     void chooseMp3(String token);
+    void redirectToLogin();
+    void signOut();
     String importStatus();
     void play(String url);
     void stopAudio();

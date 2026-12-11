@@ -32,11 +32,11 @@ ssh:
 
 env:
   clear:
-    STORYBOOK_CONTAINER: "true"
     STORYBOOK_DATA: /data
-    SERVER_ADDRESS: 0.0.0.0
-    PORT: "8080"
-    STORYBOOK_ALLOWED_HOSTS: storybook.rebelcraft.dev
+  secret:
+    - SPRING_SECURITY_USER_NAME
+    - SPRING_SECURITY_USER_PASSWORD
+    - STORYBOOK_SECURITY_REMEMBER_ME_KEY
 
 volumes:
   - /storybook-data:/data

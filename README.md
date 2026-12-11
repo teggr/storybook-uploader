@@ -2,9 +2,9 @@
 
 Java/Maven [Codename One](https://www.codenameone.com) web app for adding
 YouTube audio and saved MP3s to your Creative Tonies. Its Spring Boot 4.2.0
-backend runs on the JVM and serves the browser application. Desktop runs bind
-to **localhost** by default; the Docker image listens on all container
-interfaces and should be published only through a trusted, restricted route.
+backend runs on the JVM and serves the browser application. The backend binds
+to all interfaces by default; publish it only through a trusted, restricted
+route. The browser application requires a username and password.
 
 ## Prerequisites
 
@@ -27,7 +27,10 @@ $version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evalu
 java -jar ".\backend\target\storybook-backend-$version.jar"
 ```
 
-Open **http://localhost:8080/** and enter your Tonie credentials when prompted.
+Open **http://localhost:8080/** and sign in with `articulate` / `change-me` by
+default, then enter your Tonie credentials when prompted. Set
+`SPRING_SECURITY_USER_NAME` and `SPRING_SECURITY_USER_PASSWORD` to change the
+application login before exposing the service to an untrusted network.
 Stop the backend with Ctrl+C. Use **Change Tonie account** on the Tonies page to
 replace them. A failed connection retains the saved credentials so you can retry
 or edit them.
@@ -76,9 +79,10 @@ including `server.port` / `SERVER_PORT`, `server.address` / `SERVER_ADDRESS`,
 `storybook.data` / `STORYBOOK_DATA`, and `storybook.web-root` / `STORYBOOK_WEB_ROOT`.
 External settings can be loaded with `--spring.config.additional-location=...`.
 Explicit Spring settings take precedence over legacy aliases, then defaults apply.
-`PORT`, `STORYBOOK_CONTAINER`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported.
-Legacy `CN1_SERVER_PORT`, `CN1_SERVER_ADDRESS`, and `CN1_WEBAPP_ROOT` (and their
-dotted property equivalents) are supported too.
+`PORT`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported. Legacy
+`CN1_SERVER_PORT` and `CN1_WEBAPP_ROOT` (and their dotted property equivalents)
+are supported too. Spring Boot's `server.address` setting can still override its
+normal all-interface bind address.
 
 `spring.servlet.multipart.max-file-size` must allow at least 250 MiB and
 `spring.servlet.multipart.max-request-size` at least 251 MiB; application imports
@@ -125,12 +129,10 @@ and use only one container per data directory.
 Stop the container before backing up or modifying its files. Credentials remain
 plaintext, so protect the host directory and its backups.
 
-The container listens on `0.0.0.0` internally with explicit
-`STORYBOOK_CONTAINER=true`; desktop runs still require loopback. Host, Origin,
-and mutation-token checks remain enabled. Publish on host **127.0.0.1** as shown,
-not on all interfaces. If choosing another port, set `PORT` and use that same
-port on both sides of the mapping. This image does not add remote login or
-reverse-proxy access; those require a separate access configuration.
+The backend uses Spring Boot's normal all-interface bind address. Login and
+Spring Security's CSRF protection are enabled. The Docker example
+publishes only on host **127.0.0.1**. If choosing another port, set
+`PORT` and use that same port on both sides of the mapping.
 
 Application data and local settings are excluded from both Docker CLI and Maven
 build contexts. The image does not contain your existing library or credentials.
@@ -145,10 +147,17 @@ Let's Encrypt uses HTTP-01: point the hostname's public DNS at the VPS and allow
 inbound ports 80 and 443 before requesting a certificate. Do not recreate the
 shared Traefik container casually; doing so also interrupts Articulate.
 
-**Security warning:** Storybook currently has no login or access restriction.
-Anyone who can reach this public endpoint can access the library and operate
-the configured Tonie account. Host, Origin and mutation-token checks are not
-authentication. Add login before relying on this as a private service.
+**Security warning:** The application login defaults to `articulate` /
+`change-me`; override both `SPRING_SECURITY_USER_NAME` and
+`SPRING_SECURITY_USER_PASSWORD` before exposing the service.
+Spring Boot uses Tomcat's native forwarded-header handling, so the HTTPS
+endpoint receives secure session and remember-me cookies. Tomcat trusts
+forwarded headers from its default internal-proxy addresses; restrict backend
+access to trusted proxies and configure `server.tomcat.remoteip.internal-proxies`
+if the default trusted ranges are inappropriate. Set
+`STORYBOOK_SECURITY_REMEMBER_ME_KEY` to a stable secret if remember-me cookies
+should survive application restarts; otherwise they expire when the app restarts.
+The deployment configuration passes this key to the container.
 
 The manually triggered **Release and deploy** GitHub Actions workflow follows
 Articulate's release flow: it removes `-SNAPSHOT` from all modules, tests the
@@ -160,13 +169,15 @@ secrets in GitHub before running it:
 - `DOCKER_USERNAME` and `DOCKER_PASSWORD`: Docker Hub username and token.
 - `PRIVATE_KEY`: VPS SSH private key contents.
 - `PRIVATE_KEY_PASSPHRASE`: private-key passphrase, if applicable.
+- `SPRING_SECURITY_USER_NAME` and `SPRING_SECURITY_USER_PASSWORD`: application login.
+- `STORYBOOK_SECURITY_REMEMBER_ME_KEY`: stable secret for remember-me cookies.
 
 The configuration matches Articulate's `strict_host_key_checking: false` and
 therefore does not verify SSH host identity. Use verified host keys and strict
 checking when available. Never commit secrets.
 
 For a manual local deployment, install deploy4j 0.0.6 with JBang and provide the
-same four names in the ignored `.deploy4j/secrets` file. Locally, `PRIVATE_KEY`
+same names in the ignored `.deploy4j/secrets` file. Locally, `PRIVATE_KEY`
 is the **path** to the VPS SSH key, not its contents. A secrets file from the
 former homelab deployment may need a different key or passphrase for the VPS.
 
@@ -271,10 +282,9 @@ Keep the backup: do not run the old backend against the migrated directory,
 because subsequent changes to the SQLite database would not be reflected in
 the new file records.
 
-By default, this is a single-household localhost application. It has Host/Origin
-checks and mutation request tokens, but no user login. The VPS configuration
-above makes it accessible to anyone who can reach the public endpoint until
-authentication is added. It does not expose backend development/MCP management
+The service uses Spring Security CSRF protection in addition to form login.
+Its VPS endpoint is reachable through HTTPS and requires the
+application login. It does not expose backend development/MCP management
 endpoints.
 
 Only download or upload material you are authorized to use.
@@ -292,6 +302,9 @@ Neither phase stops either service, and both can be repeated safely.
 
 Add `--dry-run` to the import to list what would be imported without changing the target.
 `storybook-export\` is git-ignored; delete it once you are happy with the hosted copy.
+The script signs in automatically using `SPRING_SECURITY_USER_NAME` and
+`SPRING_SECURITY_USER_PASSWORD`; if unset, it uses the same `articulate` /
+`change-me` defaults as the application.
 
 Suggested order:
 
@@ -303,8 +316,7 @@ Suggested order:
 4. Compare the two libraries, then keep the local data directory as a backup.
 
 The target must not be running an audio job during the import (the script waits and retries).
-The import needs the target's `STORYBOOK_ALLOWED_HOSTS` to include the host name you use in the
-URL, as for the browser. Very large files go through the Traefik proxy; if it times out on a
+Very large files go through the Traefik proxy; if it times out on a
 large upload, raise its read timeout or copy the entire data directory instead
 (stop the service before copying, then start it again).
 
@@ -317,8 +329,8 @@ large upload, raise its read timeout or copy the entire data directory instead
 ```
 
 Backend tests exercise persistence/recovery, URL and MP3 validation, process
-failures, insertion and capacity checks, job concurrency, and localhost request
-protections. The real-media validation test requires ffmpeg/ffprobe.
+failures, insertion and capacity checks, job concurrency, login, and CSRF
+protection. The real-media validation test requires ffmpeg/ffprobe.
 
 An explicit **test-only** browser fixture can exercise the UI without credentials:
 

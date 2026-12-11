@@ -36,7 +36,7 @@ public class StorybookApp extends Lifecycle {
     @Override public void runApp() {
         browser = NativeLookup.create(BrowserTools.class);
         String origin = browser != null && browser.isSupported() ? browser.origin() : "http://localhost:8080";
-        api = new Api(origin);
+        api = new Api(origin, browser);
         form = new Form("Storybook", new BorderLayout());
         form.getToolbar().hideToolbar();
         header = new Container(new BorderLayout());
@@ -83,6 +83,7 @@ public class StorybookApp extends Lifecycle {
         nav.add(button("Tonies", () -> switchTab("tonies"), "tonies".equals(tab) ? "NavActive" : "NavButton"));
         nav.add(button("Library", () -> switchTab("library"), "library".equals(tab) ? "NavActive" : "NavButton"));
         nav.add(button("YouTube", () -> switchTab("youtube"), "youtube".equals(tab) ? "NavActive" : "NavButton"));
+        if (browser != null && browser.isSupported()) nav.add(button("Sign out", browser::signOut, "NavButton"));
         nav.revalidate();
     }
     private boolean wideLayout() {

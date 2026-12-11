@@ -59,7 +59,10 @@ public final class RequestBodies extends OncePerRequestFilter {
             }
             chain.doFilter(request, response);
         } catch (Problem error) {
-            LocalSecurity.writeProblem(response, error);
+            response.setStatus(error.status);
+            response.setContentType("application/json;charset=UTF-8");
+            response.setHeader("Cache-Control", "no-store");
+            response.getWriter().write(Json.write(java.util.Map.of("error", error.getMessage())));
         }
     }
 

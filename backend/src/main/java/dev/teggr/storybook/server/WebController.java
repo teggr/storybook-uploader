@@ -18,7 +18,9 @@ public class WebController {
     }
 
     @GetMapping("/")
-    public ResponseEntity<Resource> index() {
+    public ResponseEntity<?> index() {
+        if (!index.exists()) return ResponseEntity.status(503).contentType(MediaType.TEXT_PLAIN)
+                .body("Build the browser and package with -Pdistribution, or set STORYBOOK_WEB_ROOT, then restart the backend.");
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).header("Cache-Control", "no-cache").body(index);
     }
 }

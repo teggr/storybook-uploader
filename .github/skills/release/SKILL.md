@@ -68,7 +68,7 @@ the multi-stage `Dockerfile`, which compiles the browser and backend itself.
 ## 4. Smoke-test the image
 
 ```powershell
-docker run -d --name storybook-release-check -p 18080:8080 -e STORYBOOK_ALLOWED_HOSTS=storybook.rebelcraft.dev "teggr/storybook-uploader:$version"
+docker run -d --name storybook-release-check -p 18080:8080 "teggr/storybook-uploader:$version"
 Start-Sleep 15
 curl.exe -fsS -H "Host: storybook.rebelcraft.dev" http://localhost:18080/actuator/health    # {"status":"UP"}
 curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: storybook.rebelcraft.dev" http://localhost:18080/ # 200

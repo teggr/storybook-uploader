@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.web.csrf.CsrfToken;
 import jakarta.validation.Valid;
 import dev.teggr.storybook.ApiContracts.AppConfig;
 import java.util.Map;
@@ -13,17 +14,14 @@ import java.util.Map;
 public class ConfigController {
     private final Credentials credentials;
     private final Jobs jobs;
-    private final LocalSecurity security;
-
-    public ConfigController(Credentials credentials, Jobs jobs, LocalSecurity security) {
+    public ConfigController(Credentials credentials, Jobs jobs) {
         this.credentials = credentials;
         this.jobs = jobs;
-        this.security = security;
     }
 
     @GetMapping("/api/config")
-    public AppConfig config() {
-        return new AppConfig(security.token(), MediaTools.MAX_BYTES, credentials.configured());
+    public AppConfig config(CsrfToken csrf) {
+        return new AppConfig(csrf.getToken(), MediaTools.MAX_BYTES, credentials.configured());
     }
 
     @PostMapping("/api/credentials")
