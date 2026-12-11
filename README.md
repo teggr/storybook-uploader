@@ -64,6 +64,8 @@ After changing the frontend, rebuild it and package with `-Pdistribution` again,
 tabs and reopen it so Codename One's cached browser bundle can update. Restart the backend
 after a backend change. Maven resolves Codename One releases from its official
 repository, alongside Spring Boot and ordinary dependencies from Maven Central.
+For compatibility with older cached browser bundles, API requests can send the same
+session-bound CSRF token in either `X-CSRF-TOKEN` or the legacy `X-Storybook-Token` header.
 
 For an API-only backend, omit `-Pdistribution` (use `clean package` after a
 distribution build to remove staged assets). The API still runs, but browser
