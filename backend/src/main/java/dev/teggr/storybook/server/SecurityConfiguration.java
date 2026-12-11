@@ -1,6 +1,10 @@
 package dev.teggr.storybook.server;
 
 import java.util.UUID;
+import java.util.function.Supplier;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,6 +15,9 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
+import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
@@ -41,6 +48,7 @@ public class SecurityConfiguration {
                         "/actuator/health").permitAll()
                 .anyRequest().authenticated());
         http.requestCache(cache -> cache.requestCache(requestCache));
+        http.csrf(csrf -> csrf.csrfTokenRequestHandler(new LegacyCsrfHeaderHandler()));
         http.formLogin(login -> login.defaultSuccessUrl("/").permitAll());
         http.rememberMe(rememberMe -> rememberMe.key(rememberMeKey)
                 .tokenValiditySeconds(REMEMBER_ME_VALIDITY_SECONDS).userDetailsService(userDetailsService));
@@ -54,6 +62,31 @@ public class SecurityConfiguration {
                         referrer.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)));
         http.addFilterAfter(bodies, AuthorizationFilter.class);
         return http.build();
+    }
+
+    private static final class LegacyCsrfHeaderHandler implements CsrfTokenRequestHandler {
+        private final XorCsrfTokenRequestAttributeHandler delegate = new XorCsrfTokenRequestAttributeHandler();
+        private final PathPatternRequestMatcher api = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
+
+        @Override
+        public void handle(HttpServletRequest request, HttpServletResponse response, Supplier<CsrfToken> token) {
+            delegate.handle(request, response, token);
+        }
+
+        @Override
+        public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken token) {
+            String legacy = request.getHeader("X-Storybook-Token");
+            if (!api.matches(request) || legacy == null
+                    || request.getHeader(token.getHeaderName()) != null) {
+                return delegate.resolveCsrfTokenValue(request, token);
+            }
+            // Older cached browser bundles send the same session token under their previous header name.
+            return delegate.resolveCsrfTokenValue(new HttpServletRequestWrapper(request) {
+                @Override public String getHeader(String name) {
+                    return token.getHeaderName().equalsIgnoreCase(name) ? legacy : super.getHeader(name);
+                }
+            }, token);
+        }
     }
 
     @Bean

@@ -122,6 +122,42 @@ class SecurityIntegrationTest {
                 .andReturn().getResponse().getStatus());
     }
 
+    @Test
+    void cachedClientsCanUseTheLegacyCsrfHeaderWithoutBypassingSessionValidation() throws Exception {
+        var login = mvc.perform(post("/login")
+                .param("username", "articulate").param("password", "change-me").with(csrf())).andReturn();
+        MockHttpSession session = (MockHttpSession) login.getRequest().getSession(false);
+        assertNotNull(session);
+        var config = mvc.perform(get("/api/config").session(session)).andReturn().getResponse();
+        String token = Json.text(Json.object(config.getContentAsString()), "token");
+        assertFalse(token.isBlank());
+
+        assertEquals(400, mvc.perform(post("/api/credentials").session(session)
+                .header("X-Storybook-Token", token).contentType("application/json").content("{}"))
+                .andReturn().getResponse().getStatus());
+        assertEquals(403, mvc.perform(post("/api/credentials").session(session)
+                .header("X-Storybook-Token", "invalid").contentType("application/json").content("{}"))
+                .andReturn().getResponse().getStatus());
+        assertEquals(403, mvc.perform(post("/api/credentials").session(session)
+                .header("X-Storybook-Token", token).header("X-CSRF-TOKEN", "invalid")
+                .contentType("application/json").content("{}"))
+                .andReturn().getResponse().getStatus());
+
+        var otherLogin = mvc.perform(post("/login")
+                .param("username", "articulate").param("password", "change-me").with(csrf())).andReturn();
+        MockHttpSession otherSession = (MockHttpSession) otherLogin.getRequest().getSession(false);
+        assertNotNull(otherSession);
+        assertEquals(403, mvc.perform(post("/api/credentials").session(otherSession)
+                .header("X-Storybook-Token", token).contentType("application/json").content("{}"))
+                .andReturn().getResponse().getStatus());
+        assertEquals(403, mvc.perform(post("/logout").session(session)
+                .header("X-Storybook-Token", token)).andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(post("/api/credentials").session(session)
+                .header("X-Storybook-Token", token).contentType("application/json")
+                .content("{\"username\":\"test\",\"password\":\"secret\"}"))
+                .andReturn().getResponse().getStatus());
+    }
+
     private static Path createTempDirectory() {
         try {
             return Files.createTempDirectory("storybook-security-test-");
