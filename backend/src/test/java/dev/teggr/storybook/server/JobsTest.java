@@ -106,7 +106,7 @@ class JobsTest {
             assertEquals("FAILED", jobs.list().get(0).get("stage"));
         }
     }
-    @Test void databaseFailureDoesNotExposeSqlInJobStatus() throws Exception {
+    @Test void storageFailureDoesNotExposeFilesystemDetailsInJobStatus() throws Exception {
         MediaTools media = new MediaTools() {
             @Override Preview preview(String url) { return new Preview("abcdefghijk", url, "Video", "Author", 30); }
             @Override Path download(Preview p, Path dir, Progress progress) throws Exception {
@@ -114,11 +114,10 @@ class JobsTest {
             }
             @Override double probe(Path file) { return 30; }
         };
-        try (Library lib = new Library(root);
-             var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
-             var statement = db.createStatement();
-             Jobs jobs = new Jobs(lib, media, new FakeTonie())) {
-            statement.execute("CREATE TRIGGER reject_insert BEFORE INSERT ON audio BEGIN SELECT RAISE(FAIL, 'private database detail'); END");
+        try (Library lib = new Library(root); Jobs jobs = new Jobs(lib, media, new FakeTonie())) {
+            Path audio = root.resolve("records").resolve("audio");
+            Files.delete(audio);
+            Files.writeString(audio, "blocked");
             jobs.start(new JobRequest("https://youtu.be/abcdefghijk", null, "library", "Video", null, null, null));
             await(jobs);
             assertEquals("FAILED", jobs.list().get(0).get("stage"));

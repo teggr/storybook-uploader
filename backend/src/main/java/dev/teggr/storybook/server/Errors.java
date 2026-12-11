@@ -45,7 +45,7 @@ public class Errors {
             return Responses.json(502, Map.of("error", "A backend service returned an unexpected response."));
         }
         LOG.error("Request failed: {}", error.getClass().getName(), error);
-        String message = error instanceof IOException && !(error instanceof Sqlite.Failure)
+        String message = error instanceof IOException && !(error instanceof FileStore.Failure)
                 ? Objects.toString(error.getMessage(), "Media service request failed.")
                 : "The backend could not complete this request. Check its log.";
         return Responses.json(502, Map.of("error", message));

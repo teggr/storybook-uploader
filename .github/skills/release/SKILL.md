@@ -1,13 +1,13 @@
 ---
 name: release
-description: Cut a versioned storybook-uploader release locally - drop -SNAPSHOT, test, build and push the Docker image, optionally deploy to xps-homelab with deploy4j, tag v<version>, and advance to the next snapshot. Use when asked to "release", "cut a release", or publish a non-snapshot image.
+description: Cut a versioned storybook-uploader release locally - drop -SNAPSHOT, test, build and push the Docker image, optionally deploy to the VPS with deploy4j, tag v<version>, and advance to the next snapshot. Use when asked to "release", "cut a release", or publish a non-snapshot image.
 ---
 
 # Release storybook-uploader
 
-Releases follow the teggr/articulate convention, but run **locally** (no GitHub
-Actions). Run from the repository root in PowerShell; run each step only after
-the previous one succeeds.
+This is the manual local release procedure. The manually dispatched GitHub
+Actions workflow provides an alternative. Run local commands from the repository
+root in PowerShell; run each step only after the previous one succeeds.
 
 ## 0. Confirm scope with the user first
 
@@ -15,7 +15,7 @@ Use `ask_user` to confirm, before changing anything:
 
 - **Version**: default is the current POM version minus `-SNAPSHOT`.
 - **Also tag `latest`** on Docker Hub (default yes).
-- **Deploy to xps-homelab** (default no). Deployment requires downtime (see step 6).
+- **Deploy to the VPS** (default no). Deployment requires downtime (see step 6).
 - **Push commits and tag to origin** (default no).
 
 Never deploy or `git push` without explicit confirmation in this request.
@@ -68,10 +68,10 @@ the multi-stage `Dockerfile`, which compiles the browser and backend itself.
 ## 4. Smoke-test the image
 
 ```powershell
-docker run -d --name storybook-release-check -p 18080:8080 -e STORYBOOK_ALLOWED_HOSTS=xps-homelab "teggr/storybook-uploader:$version"
+docker run -d --name storybook-release-check -p 18080:8080 -e STORYBOOK_ALLOWED_HOSTS=storybook.rebelcraft.dev "teggr/storybook-uploader:$version"
 Start-Sleep 15
-curl.exe -fsS -H "Host: xps-homelab" http://localhost:18080/actuator/health                 # {"status":"UP"}
-curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: xps-homelab" http://localhost:18080/     # 200
+curl.exe -fsS -H "Host: storybook.rebelcraft.dev" http://localhost:18080/actuator/health    # {"status":"UP"}
+curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: storybook.rebelcraft.dev" http://localhost:18080/ # 200
 curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: evil.example" http://localhost:18080/    # 4xx
 docker run --rm --entrypoint unzip "teggr/storybook-uploader:$version" -p /app/app.jar META-INF/maven/dev.teggr.storybook/storybook-backend/pom.properties
 docker rm -f storybook-release-check
@@ -105,34 +105,25 @@ required entries. Load the `deploy4j` skill for CLI details.
 The app holds a single-writer data lock, so **never** do a rolling deploy over
 a live library.
 
-For a **first deployment**, run setup to bootstrap prerequisites. On
-xps-homelab, setup may stop at the known Docker image-pull error; if it does,
-finish deployment with the `ctr` workaround below and do not stop a nonexistent
-app:
+For a **first deployment**, verify that no Storybook instance already uses the
+VPS data directory, then run setup to bootstrap prerequisites:
 
 ```powershell
 deploy4j setup --version $version
 ```
 
-Only if setup fails at the image pull, run:
-
-```powershell
-deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
-deploy4j deploy -P --version $version
-```
-
 For an **update** to an existing app, first verify connectivity and preload the
-image, then stop it and back up its data before deploy:
+image, then stop it and back up its data before deploy. Verify that no
+Storybook container is running before starting the new one:
 
 ```powershell
 deploy4j test
 deploy4j registry login
-# xps-homelab currently has a Docker 29/containerd pull digest bug; preload the image:
-deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
+deploy4j build pull --version $version
 deploy4j app stop
-# back up /storybook-data on xps-homelab now
+# back up /storybook-data on the VPS and verify no Storybook container is running
 deploy4j deploy -P --version $version
-curl.exe -fsS http://xps-homelab/actuator/health
+deploy4j app exec --reuse --version $version "curl -fsS -H Host:localhost:8080 http://localhost:8080/actuator/health"
 ```
 
 Verify health independently: deploy4j 0.0.6 can report healthy after a failed

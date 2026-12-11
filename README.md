@@ -43,13 +43,13 @@ The frontend is real Codename One Java/CSS, compiled locally to JavaScript. No
 Codename One cloud-build account is required. Its small browser-native bridge
 handles only the browser file chooser/import transport and audio playback.
 The backend uses Spring MVC, constructor injection, Jakarta request validation,
-Spring Security, and Spring JDBC with one SQLite connection. Shared JSON contracts
-remain framework-neutral. The library opens its connection only after acquiring
-its data-directory lock and retains the existing recovery behaviour.
+and Spring Security. It stores library metadata and jobs in JSON files and MP3s
+on disk. Shared JSON contracts remain framework-neutral. The library acquires
+its data-directory lock before reading or changing stored records.
 
-The backend intentionally requires a JVM and SQLite JDBC; native binaries are not
-supported. Its single job worker and JDK process-tree cleanup are retained for
-safe interruption and descendant termination during shutdown.
+The backend intentionally requires a JVM; native binaries are not supported. Its
+single job worker and JDK process-tree cleanup are retained for safe interruption
+and descendant termination during shutdown.
 
 To build just the browser artifact:
 
@@ -105,8 +105,8 @@ for YouTube's JavaScript challenges. It does not start containers or push images
 Override the image name with `'-Ddocker.image=your-registry/storybook:your-tag'`.
 Normal Maven builds do not require Docker.
 
-Mount a host directory at **`/data`** to keep all MP3s, SQLite metadata (including
-WAL files), jobs, credentials, staging, and recovery files outside the container:
+Mount a host directory at **`/data`** to keep all MP3s, JSON metadata, jobs,
+credentials, staging, and recovery files outside the container:
 
 ```powershell
 $data = New-Item -ItemType Directory -Force .\data
@@ -120,8 +120,8 @@ Open http://localhost:8080/. To reuse a desktop library, mount its `backend\data
 directory instead. The image runs as root inside the container, matching the
 Articulate and Yorkshire Golf services; a Docker-created bind-mount directory
 is therefore writable without a separate UID/GID ownership setup. A Docker
-named volume mounted at `/data` is also supported. Mount the whole directory,
-not just `library.db`, and use only one container per data directory.
+named volume mounted at `/data` is also supported. Mount the whole directory
+and use only one container per data directory.
 Stop the container before backing up or modifying its files. Credentials remain
 plaintext, so protect the host directory and its backups.
 
@@ -136,149 +136,57 @@ Application data and local settings are excluded from both Docker CLI and Maven
 build contexts. The image does not contain your existing library or credentials.
 The Maven tests in Verification below remain separate from the image build.
 
-### xps-homelab with deploy4j
+### VPS releases with deploy4j
 
-The repository includes the [ai-toolkit deploy4j skill](https://teggr.github.io/ai-toolkit/)
-and `config/deploy.yml` for **ubuntu@xps-homelab**, reached at its Tailscale
-address `100.81.113.45`. Clients must be on the tailnet to reach the service.
-It pulls `teggr/storybook-uploader` from Docker Hub, stores data in
-`/storybook-data` on the host, mounted at `/data` in the container, and is
-served at `https://storybook.rebelcraft.dev` by deploy4j's Traefik, with port 80
-redirecting to HTTPS on port 443. The app accepts that Host via
-`STORYBOOK_ALLOWED_HOSTS=storybook.rebelcraft.dev` (comma-separated exact Host header values,
-added to the localhost defaults) and still enforces same-origin and mutation
-token checks. **The app has no login**: anyone who can reach the service can
-use it and its stored Tonie credentials, so keep the host on a
-trusted private network.
+`config/deploy.yml` targets the same VPS as Articulate, using `root` over SSH.
+It mounts `/storybook-data` at `/data` and routes
+`https://storybook.rebelcraft.dev` through the shared Traefik instance.
+Let's Encrypt uses HTTP-01: point the hostname's public DNS at the VPS and allow
+inbound ports 80 and 443 before requesting a certificate. Do not recreate the
+shared Traefik container casually; doing so also interrupts Articulate.
 
-Traefik obtains and renews Let's Encrypt certificates using Porkbun DNS-01.
-Enable API access for `rebelcraft.dev` in Porkbun; no public inbound access is
-needed. Credentials belong in `traefik.env.secret`, not the app's environment
-or Docker labels. The host network intercepts direct authoritative DNS queries,
-so propagation checks use recursive resolvers instead (`disableANSChecks: true`
-and `requireAllRNS: true`). Recursive TXT checks and Let's Encrypt validation
-remain enabled. Traefik is pinned to the existing `v3.6.2` image for these options.
-It is shared with Articulate: recreating it briefly interrupts both services.
+**Security warning:** Storybook currently has no login or access restriction.
+Anyone who can reach this public endpoint can access the library and operate
+the configured Tonie account. Host, Origin and mutation-token checks are not
+authentication. Add login before relying on this as a private service.
 
-Install deploy4j if needed:
+The manually triggered **Release and deploy** GitHub Actions workflow follows
+Articulate's release flow: it removes `-SNAPSHOT` from all modules, tests the
+backend, builds and pushes the versioned Docker image, deploys it, creates the
+`v<version>` tag, and advances `main` to the next snapshot. It requires Actions
+to have permission to write repository contents. Configure these repository
+secrets in GitHub before running it:
 
-```powershell
-jbang app install --name deploy4j dev.deploy4j:deploy4j-cli:0.0.6
-New-Item -ItemType Directory -Force .\.deploy4j | Out-Null
-if (-not (Test-Path .\.deploy4j\secrets)) {
-  New-Item -ItemType File .\.deploy4j\secrets | Out-Null
-}
-```
+- `DOCKER_USERNAME` and `DOCKER_PASSWORD`: Docker Hub username and token.
+- `PRIVATE_KEY`: VPS SSH private key contents.
+- `PRIVATE_KEY_PASSPHRASE`: private-key passphrase, if applicable.
 
-Fill in the gitignored secrets file locally with these entries:
+The configuration matches Articulate's `strict_host_key_checking: false` and
+therefore does not verify SSH host identity. Use verified host keys and strict
+checking when available. Never commit secrets.
 
-```text
-DOCKER_USERNAME=teggr
-DOCKER_PASSWORD=<Docker Hub token>
-PRIVATE_KEY=<absolute path to SSH private key>
-PRIVATE_KEY_PASSPHRASE=<passphrase, if applicable>
-PORKBUN_API_KEY=<Porkbun API key>
-PORKBUN_SECRET_API_KEY=<Porkbun secret API key>
-```
+For a manual local deployment, install deploy4j 0.0.6 with JBang and provide the
+same four names in the ignored `.deploy4j/secrets` file. Locally, `PRIVATE_KEY`
+is the **path** to the VPS SSH key, not its contents. A secrets file from the
+former homelab deployment may need a different key or passphrase for the VPS.
 
-The current config sets
-`strict_host_key_checking: false`, so SSH host identity is not verified and
-`KNOWN_HOSTS` is not used. For safer verification, set strict checking to true
-and configure the known-hosts path after verifying the host fingerprint through
-a trusted channel. Secret names match teggr/articulate. Do not share or commit
-the tokens, API keys, private key, or Tonie credentials.
+Run the workflow from `main`. Before an update, stop the Storybook service and
+back up the entire VPS `/storybook-data` directory. **Updates require downtime:**
+the workflow does not stop the
+existing service for you; never overlap containers using the same library. For
+a first deployment, ensure that the VPS data directory is ready and no
+Storybook service is running. The workflow deploys with deploy4j, then pushes
+the release tag and next-snapshot commit.
 
-`deploy4j setup` bootstraps missing host prerequisites and performs the first
-deployment. Run it with the published image version. On xps-homelab it may fail
-at the known Docker image-pull error; if so, finish by importing the image with
-`ctr` and running `deploy` with its pull skipped:
-
-```powershell
-$version = Read-Host "Published image version"
-deploy4j setup --version $version
-```
-
-Only if setup fails at the image pull, run:
-
-```powershell
-deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
-deploy4j deploy -P --version $version
-```
-
-The SSH user `ubuntu` needs Docker access (which is effectively root access).
-The container runs as root, matching the Articulate and Yorkshire Golf
-services, so a newly created bind-mount directory is writable without separate
-ownership setup.
-Ports 80 and 443 on xps-homelab must be free for deploy4j's Traefik container. Do not
-change ownership of an existing library without stopping its application and
-backing up the entire directory first.
-
-Releases follow the teggr/articulate flow, run locally rather than from GitHub
-Actions: drop `-SNAPSHOT`, build and push the Maven-versioned image, deploy that
-version, tag `v<version>`, then move to the next snapshot. Start from a clean,
-committed working tree and run each command only after the preceding one
-succeeds. The Copilot `release` skill (`.github/skills/release/SKILL.md`)
-walks through the same steps with preflight checks and an image smoke test:
-after pushing the image, deploy using the first-time setup instructions above
-or the existing-app downtime procedure below, as appropriate. Do that before
-creating the release tag and advancing the snapshot version.
-
-```powershell
-.\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
-$version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
-.\mvnw.cmd '-Dcodename1.platform=backend' test
-git commit -am "Set release version $version"
-.\mvnw.cmd -Pdocker clean package
-docker login --username teggr
-.\mvnw.cmd -Pdocker docker:push
-# Publish latest from the same release image when desired:
-docker tag "teggr/storybook-uploader:$version" teggr/storybook-uploader:latest
-docker push teggr/storybook-uploader:latest
-```
-
-`-DprocessAllModules=true` also updates the profile-gated `backend` and
-`javascript` modules. deploy4j 0.0.6 pulls images; it does not build or push
-this Maven image for you. After publishing, deploy using the first-time setup
-instructions above or the existing-app downtime procedure below. Complete the
-deployment successfully before creating the release tag or advancing the
-snapshot version. The app exposes Spring Boot Actuator's
-`/actuator/health` endpoint. The `healthcheck` stanza in `config/deploy.yml` is
-currently commented out, so the container has no Docker `HEALTHCHECK`; check
-the endpoint directly after deploy.
-Only the `health` endpoint is exposed over HTTP.
-
-**Updates require downtime.** Build and push the new image while the old app is
-still running. On xps-homelab, Docker 29.10.1 with the containerd image store
-repeatedly fails to pull a large layer with an incorrect digest, although the
-registry blob verifies correctly. Pull it with `ctr`, then deploy with `-P` to
-skip Docker's failing pull:
-
-```powershell
-deploy4j server exec "sudo -n ctr -n moby image pull --platform linux/amd64 docker.io/teggr/storybook-uploader:$version"
-```
-
-Then run `deploy4j app stop`, back up `/storybook-data` on xps-homelab, and finally
-`deploy4j deploy -P --version $version`. If the Docker/containerd issue is
-fixed, replace the `ctr` pull with `deploy4j build pull --version $version` and
-omit `-P` from the final deploy. Never run a rolling deploy against a live
-library: the single-writer data lock prohibits overlapping containers. For
-rollback, stop the current app before
-`deploy4j rollback --version <previous-tag>`; preserve the stopped-directory
-backup and check Tonie chapters before retrying interrupted work.
-
-After successful deployment, tag the release and advance to the next snapshot:
-
-```powershell
-git tag -a "v$version" -m "Release $version"
-.\mvnw.cmd -q versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
-$next = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
-git commit -am "Set snapshot version $next"
-# Only push Git commits and the tag if explicitly requested:
-# git push --follow-tags
-```
-
-Open **http://xps-homelab/** after the host has been provisioned and the app
-deployed.
+The VPS must already have Docker, deploy4j's shared Traefik, and the required
+network access. If an existing VPS directory contains `library.db`, run the
+SQLite conversion described below before deploying this version. Restore the
+portable backup separately using the library import procedure; the workflow
+does not transfer library data or Tonie credentials. If deployment or the final
+Git push fails, inspect the VPS, image and remote tags before retrying: an image
+or deployment may already exist even when the workflow failed. For rollback,
+stop the current service and restore the appropriate stopped-directory backup
+before starting the previous version.
 
 ## Add a story
 
@@ -334,16 +242,40 @@ A browser refresh reconnects to job status. A backend restart interrupts an
 unfinished job; it does not automatically retry potentially completed remote
 uploads. **Check the Tonie's chapters before retrying an upload/commit error.**
 
-Partial working files are cleaned at startup. An MP3 left without a metadata row
+Metadata lives in `records/audio` and jobs in `records/jobs`, with one JSON file
+per item. Artwork is encoded in the corresponding audio record. Updates replace
+individual records atomically. Partial working files are cleaned at startup. An MP3 left without a metadata record
 after a crash is preserved in the data directory's `recovery` folder and can be
 imported again. Startup reports a missing indexed MP3 instead of silently dropping
 it from the library.
 
+### Upgrading an existing SQLite library
+
+The backend no longer reads `library.db` directly. Before starting the new
+version, stop the old backend or container and back up the **entire** data
+directory, including SQLite's `-wal` and `-shm` files if present. Install
+[JBang](https://www.jbang.dev/) on the machine with the data directory, then run
+from the repository root, replacing the path with your actual data directory:
+
+```powershell
+jbang .\scripts\SqliteToFiles.java .\backend\data
+```
+
+For Docker, run the command on the host against the directory mounted at
+`/data`, or copy the stopped volume to a host directory and migrate that copy.
+The converter takes the same exclusive library lock as the backend, migrates
+audio metadata, artwork, and all stored jobs, and leaves MP3s, credentials,
+and the original database untouched. It refuses to overwrite an existing
+`records` directory. Start the new backend only after conversion succeeds.
+Keep the backup: do not run the old backend against the migrated directory,
+because subsequent changes to the SQLite database would not be reflected in
+the new file records.
+
 By default, this is a single-household localhost application. It has Host/Origin
-checks and mutation request tokens, but no user login. The xps-homelab proxy
-configuration above makes it accessible to anyone who can reach the host, so
-use it only on a trusted private network. Never expose it to the public
-internet. It does not expose backend development/MCP management endpoints.
+checks and mutation request tokens, but no user login. The VPS configuration
+above makes it accessible to anyone who can reach the public endpoint until
+authentication is added. It does not expose backend development/MCP management
+endpoints.
 
 Only download or upload material you are authorized to use.
 
@@ -356,14 +288,14 @@ Neither phase stops either service, and both can be repeated safely.
 | Phase | Command | Effect |
 | --- | --- | --- |
 | 1. Export | `jbang scripts\StorybookMigrate.java export http://localhost:8080 .\storybook-export` | Read-only against the source. Writes `audio\<id>.mp3`, `artwork\<id>.jpg` and `manifest.json` (titles, durations, created time, source URL, creator, SHA-256) to the export directory. Re-running only downloads what is missing. |
-| 2. Import | `jbang scripts\StorybookMigrate.java import http://xps-homelab .\storybook-export` | Verifies the export files, then restores each item to the target through `POST /api/library/restore` with its original ID and metadata. IDs the target already has are skipped, nothing is overwritten or deleted, and every item is checked on the target at the end. The exit code is non-zero if anything failed. |
+| 2. Import | `jbang scripts\StorybookMigrate.java import https://storybook.rebelcraft.dev .\storybook-export` | Verifies the export files, then restores each item to the target through `POST /api/library/restore` with its original ID and metadata. IDs the target already has are skipped, nothing is overwritten or deleted, and every item is checked on the target at the end. The exit code is non-zero if anything failed. |
 
 Add `--dry-run` to the import to list what would be imported without changing the target.
 `storybook-export\` is git-ignored; delete it once you are happy with the hosted copy.
 
 Suggested order:
 
-1. Release and deploy a version that includes the restore endpoint to xps-homelab
+1. Release and deploy a version that includes the restore endpoint to the VPS
    (see the release steps above), after backing up `/storybook-data` there.
 2. Export from the local service, then run the import with `--dry-run`, then the real import.
 3. Enter your Tonie username and password in the hosted application. They are **not**
@@ -373,8 +305,8 @@ Suggested order:
 The target must not be running an audio job during the import (the script waits and retries).
 The import needs the target's `STORYBOOK_ALLOWED_HOSTS` to include the host name you use in the
 URL, as for the browser. Very large files go through the Traefik proxy; if it times out on a
-large upload, raise its read timeout or copy the data directory instead (stop the service, copy
-the MP3s and `library.db` with its `-wal`/`-shm` files, start it again).
+large upload, raise its read timeout or copy the entire data directory instead
+(stop the service before copying, then start it again).
 
 ## Verification
 
@@ -407,18 +339,19 @@ The original JBang CLI has been replaced by this application.
 
 ## Migrating an existing installation
 
-Stop the old backend and back up the **entire** data directory, including SQLite
-WAL files, MP3s, credentials, staging, and recovery files. Keep the previous
-artifact/image. First point the Spring Boot application at a copy using
-`STORYBOOK_DATA`, then use the original directory after confirming the library
-opens correctly. No database conversion or credential migration is required.
-Never run both backends against the same directory.
+For an installation that still uses SQLite, follow
+[Upgrading an existing SQLite library](#upgrading-an-existing-sqlite-library)
+before starting this version. Keep the previous artifact/image and a stopped
+backup of the entire data directory, including SQLite WAL files and credentials.
+First migrate a copy and point the new backend at it using `STORYBOOK_DATA`.
+Never run two backends against the same directory.
 
-For rollback, stop Spring Boot before starting the previous artifact/image.
-Retain the stopped-directory backup in case restoration is needed. An unfinished
-job is marked interrupted on restart; remote uploads are never retried
-automatically. Check Tonie chapters before retrying an uncertain upload.
+For rollback, stop the new backend and restore the pre-migration backup before
+starting the previous artifact/image. Changes made after migration will not be
+present in that backup. An unfinished job is marked interrupted on restart;
+remote uploads are never retried automatically. Check Tonie chapters before
+retrying an uncertain upload.
 
 To copy a library to a different running service (for example from a local install to
-xps-homelab) use [Moving a library to the hosted service](#moving-a-library-to-the-hosted-service)
+the VPS) use [Moving a library to the hosted service](#moving-a-library-to-the-hosted-service)
 instead of sharing a data directory.

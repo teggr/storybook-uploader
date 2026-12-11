@@ -8,19 +8,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 class LibraryTest {
     @TempDir Path root;
-    @Test void upgradesExistingLibraryAndPersistsOptionalMetadataAndSorting() throws Exception {
+    @Test void persistsOptionalMetadataAndSorting() throws Exception {
         String oldId = UUID.randomUUID().toString();
-        Files.writeString(root.resolve(oldId + ".mp3"), "old audio");
-        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
-             var s = db.createStatement()) {
-            s.execute("CREATE TABLE audio (id TEXT PRIMARY KEY,title TEXT NOT NULL,duration REAL NOT NULL,bytes INTEGER NOT NULL,created TEXT NOT NULL,source TEXT NOT NULL)");
-            try (var p = db.prepareStatement("INSERT INTO audio VALUES (?, 'Zebra', 10, 9, '2020-01-01', 'import')")) {
-                p.setString(1, oldId); p.executeUpdate();
-            }
-        }
         String id;
         byte[] image = {(byte) 0xff, (byte) 0xd8, (byte) 0xff};
         try (Library lib = new Library(root)) {
+            lib.restore(Files.writeString(lib.staging.resolve("old.mp3"), "old audio"), oldId,
+                    "Zebra", 10, "2020-01-01", "import", "", null);
             assertEquals("", lib.get(oldId).creator());
             assertFalse(lib.get(oldId).artwork());
             var item = lib.publish(Files.writeString(lib.staging.resolve("new.mp3"), "audio"),
@@ -88,14 +82,16 @@ class LibraryTest {
         }
     }
     @Test void restoreRemovesItsFileWhenMetadataWriteFails() throws Exception {
-        try (Library lib = new Library(root);
-             var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
-             var statement = db.createStatement()) {
-            statement.execute("CREATE TRIGGER reject_insert BEFORE INSERT ON audio BEGIN SELECT RAISE(FAIL, 'reject insert'); END");
+        try (Library lib = new Library(root)) {
+            Path audio = root.resolve("records").resolve("audio");
+            Files.delete(audio);
+            Files.writeString(audio, "blocked");
             String id = UUID.randomUUID().toString();
             assertThrows(java.io.IOException.class, () -> lib.restore(
                     Files.writeString(lib.staging.resolve("incoming.mp3"), "audio"), id, "Story", 1, "2020-01-01T00:00:00Z", "import", "", null));
             assertFalse(Files.exists(lib.file(id)));
+            Files.delete(audio);
+            Files.createDirectory(audio);
             assertTrue(lib.list("").isEmpty());
         }
     }
@@ -128,6 +124,18 @@ class LibraryTest {
         }
         try (Library lib = new Library(root)) { assertTrue(Files.exists(lib.file(id))); }
     }
+    @Test void completesDeletionInterruptedAfterMetadataCommit() throws Exception {
+        String id;
+        try (Library lib = new Library(root)) {
+            id = lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 10, "import").id();
+            Files.move(lib.file(id), root.resolve(id + ".deleting"));
+            Files.delete(root.resolve("records").resolve("audio").resolve(id + ".json"));
+        }
+        try (Library lib = new Library(root)) {
+            assertTrue(lib.list("").isEmpty());
+            assertFalse(Files.exists(root.resolve(id + ".deleting")));
+        }
+    }
     @Test void quarantinesOrphansWithoutLosingTheirBytes() throws Exception {
         String id = UUID.randomUUID().toString();
         Files.writeString(root.resolve(id + ".mp3"), "preserve me");
@@ -156,22 +164,49 @@ class LibraryTest {
         }
     }
     @Test void restoresFilesWhenMetadataWritesFail() throws Exception {
-        try (Library lib = new Library(root);
-             var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
-             var statement = db.createStatement()) {
-            statement.execute("CREATE TRIGGER reject_insert BEFORE INSERT ON audio BEGIN SELECT RAISE(FAIL, 'reject insert'); END");
+        try (Library lib = new Library(root)) {
+            Path audio = root.resolve("records").resolve("audio");
+            Files.delete(audio);
+            Files.writeString(audio, "blocked");
             Path incoming = Files.writeString(lib.staging.resolve("incoming.mp3"), "audio");
             assertThrows(java.io.IOException.class, () -> lib.publish(incoming, "Story", 1, "import"));
+            Files.delete(audio);
+            Files.createDirectory(audio);
             assertTrue(lib.list("").isEmpty());
             try (var files = Files.list(root)) {
                 assertTrue(files.noneMatch(path -> path.toString().endsWith(".mp3")));
             }
-            statement.execute("DROP TRIGGER reject_insert");
-            var item = lib.publish(Files.writeString(lib.staging.resolve("saved.mp3"), "saved"), "Story", 1, "import");
-            statement.execute("CREATE TRIGGER reject_delete BEFORE DELETE ON audio BEGIN SELECT RAISE(FAIL, 'reject delete'); END");
-            assertThrows(java.io.IOException.class, () -> lib.delete(item.id()));
-            assertEquals("saved", Files.readString(lib.file(item.id())));
-            assertEquals(item.id(), lib.get(item.id()).id());
+        }
+    }
+    @Test void refusesUnmigratedSqliteWithoutChangingIt() throws Exception {
+        Files.writeString(root.resolve("library.db"), "legacy");
+        var error = assertThrows(java.io.IOException.class, () -> new Library(root));
+        assertTrue(error.getMessage().contains("SqliteToFiles"));
+        assertFalse(Files.exists(root.resolve("records")));
+        assertEquals("legacy", Files.readString(root.resolve("library.db")));
+    }
+    @Test void failsOnCorruptRecordInsteadOfHidingIt() throws Exception {
+        try (Library lib = new Library(root)) {
+            Files.writeString(root.resolve("records").resolve("audio").resolve("bad.json"), "null");
+            assertThrows(FileStore.Failure.class, () -> lib.list(""));
+        }
+    }
+    @Test void refusesIncompleteRecordsDirectoryWithoutQuarantiningAudio() throws Exception {
+        String id = UUID.randomUUID().toString();
+        Files.createDirectory(root.resolve("records"));
+        Files.writeString(root.resolve(id + ".mp3"), "audio");
+        assertThrows(FileStore.Failure.class, () -> new Library(root));
+        assertEquals("audio", Files.readString(root.resolve(id + ".mp3")));
+        assertFalse(Files.exists(root.resolve("recovery")));
+    }
+    @Test void retainsLatestJobOrderAcrossRestarts() throws Exception {
+        try (Library lib = new Library(root)) {
+            lib.saveJob(new LinkedHashMap<>(Map.of("id", "first", "stage", "COMPLETE")));
+            lib.saveJob(new LinkedHashMap<>(Map.of("id", "second", "stage", "COMPLETE")));
+            lib.saveJob(new LinkedHashMap<>(Map.of("id", "first", "stage", "COMPLETE")));
+        }
+        try (Library lib = new Library(root)) {
+            assertEquals(List.of("first", "second"), lib.jobs().stream().map(j -> j.get("id")).toList());
         }
     }
 }
