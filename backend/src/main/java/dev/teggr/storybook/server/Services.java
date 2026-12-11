@@ -35,10 +35,7 @@ public class Services {
 
     @Bean
     public WebServerFactoryCustomizer<ConfigurableServletWebServerFactory> server(AppSettings settings) {
-        return factory -> {
-            factory.setAddress(settings.address);
-            factory.setPort(settings.port);
-        };
+        return factory -> factory.setPort(settings.port);
     }
 
     @Bean

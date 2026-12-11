@@ -86,6 +86,9 @@ jobs:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
           PRIVATE_KEY_PASSPHRASE: ${{ secrets.PRIVATE_KEY_PASSPHRASE }}
+          SPRING_SECURITY_USER_NAME: ${{ secrets.SPRING_SECURITY_USER_NAME }}
+          SPRING_SECURITY_USER_PASSWORD: ${{ secrets.SPRING_SECURITY_USER_PASSWORD }}
+          STORYBOOK_SECURITY_REMEMBER_ME_KEY: ${{ secrets.STORYBOOK_SECURITY_REMEMBER_ME_KEY }}
         run: |
           mkdir -p .deploy4j
           umask 077
@@ -94,6 +97,9 @@ jobs:
           DOCKER_PASSWORD=$DOCKER_PASSWORD
           PRIVATE_KEY=$PRIVATE_KEY
           PRIVATE_KEY_PASSPHRASE=$PRIVATE_KEY_PASSPHRASE
+          SPRING_SECURITY_USER_NAME=$SPRING_SECURITY_USER_NAME
+          SPRING_SECURITY_USER_PASSWORD=$SPRING_SECURITY_USER_PASSWORD
+          STORYBOOK_SECURITY_REMEMBER_ME_KEY=$STORYBOOK_SECURITY_REMEMBER_ME_KEY
           EOF
 
       - name: Deploy application with deploy4j via jbang
@@ -101,6 +107,9 @@ jobs:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
           PRIVATE_KEY_PASSPHRASE: ${{ secrets.PRIVATE_KEY_PASSPHRASE }}
+          SPRING_SECURITY_USER_NAME: ${{ secrets.SPRING_SECURITY_USER_NAME }}
+          SPRING_SECURITY_USER_PASSWORD: ${{ secrets.SPRING_SECURITY_USER_PASSWORD }}
+          STORYBOOK_SECURITY_REMEMBER_ME_KEY: ${{ secrets.STORYBOOK_SECURITY_REMEMBER_ME_KEY }}
           RELEASE_VERSION: ${{ steps.set_release_version.outputs.release_version }}
         run: jbang --java 25 dev.deploy4j:deploy4j-cli:0.0.6 deploy --version "$RELEASE_VERSION"
 

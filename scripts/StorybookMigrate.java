@@ -13,6 +13,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.net.URI;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
@@ -32,6 +35,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Moves a storybook-uploader library between services in two separate phases.
@@ -46,7 +50,9 @@ import java.util.UUID;
 public class StorybookMigrate {
     static final String FORMAT = "storybook-library-export/1";
     static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+    static final CookieManager COOKIES = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
     static final HttpClient HTTP = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+            .cookieHandler(COOKIES).followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(15)).build();
     static final HexFormat HEX = HexFormat.of();
 
@@ -68,6 +74,7 @@ public class StorybookMigrate {
         Path dir = Path.of(positional.get(2)).toAbsolutePath().normalize();
         int failures;
         try {
+            authenticate(base);
             failures = positional.get(0).equals("export") ? export(base, dir) : importLibrary(base, dir, dryRun);
         } catch (Exception e) {
             System.err.println("ERROR: " + (e.getMessage() != null ? e.getMessage() : e));
@@ -267,7 +274,7 @@ public class StorybookMigrate {
         return HttpRequest.newBuilder(URI.create(base + "/api/library/restore"))
                 .timeout(Duration.ofMinutes(30))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .header("X-Storybook-Token", token)
+                .header(csrfHeader, token)
                 .POST(BodyPublishers.fromPublisher(BodyPublishers.ofInputStream(() -> {
                     try {
                         return new SequenceInputStream(new SequenceInputStream(new ByteArrayInputStream(headBytes),
@@ -277,6 +284,44 @@ public class StorybookMigrate {
     }
 
     // ---- Helpers ----
+
+    static String csrfHeader = "X-CSRF-TOKEN";
+
+    static void authenticate(String base) throws Exception {
+        HttpResponse<String> api = HTTP.send(HttpRequest.newBuilder(URI.create(base + "/api/config"))
+                .timeout(Duration.ofSeconds(60)).GET().build(), BodyHandlers.ofString());
+        if (api.statusCode() == 200) {
+            csrfHeader = "X-Storybook-Token";
+            return;
+        }
+        if (api.statusCode() != 401)
+            throw new IOException("HTTP " + api.statusCode() + " checking authentication at " + base + ".");
+
+        HttpResponse<String> page = HTTP.send(HttpRequest.newBuilder(URI.create(base + "/login"))
+                .timeout(Duration.ofSeconds(60)).GET().build(), BodyHandlers.ofString());
+        if (page.statusCode() != 200) throw new IOException("Could not load the login page from " + base + ".");
+        var csrfInput = Pattern.compile("<input\\b(?=[^>]*\\bname=\"_csrf\")[^>]*>").matcher(page.body());
+        if (!csrfInput.find()) throw new IOException("The login page did not contain a CSRF token.");
+        var csrf = Pattern.compile("\\bvalue=\"([^\"]+)\"").matcher(csrfInput.group());
+        if (!csrf.find()) throw new IOException("The login page did not contain a CSRF token value.");
+        String username = environment("SPRING_SECURITY_USER_NAME", "articulate");
+        String password = environment("SPRING_SECURITY_USER_PASSWORD", "change-me");
+        String form = "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
+                + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8)
+                + "&_csrf=" + URLEncoder.encode(csrf.group(1), StandardCharsets.UTF_8);
+        HttpResponse<String> login = HTTP.send(HttpRequest.newBuilder(URI.create(base + "/login"))
+                .timeout(Duration.ofSeconds(60))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(BodyPublishers.ofString(form)).build(), BodyHandlers.ofString());
+        String location = login.headers().firstValue("Location").orElse("");
+        if (login.statusCode() != 302 || location.contains("/login?error=true"))
+            throw new IOException("Login failed; check SPRING_SECURITY_USER_NAME and SPRING_SECURITY_USER_PASSWORD.");
+    }
+
+    private static String environment(String key, String fallback) {
+        String value = System.getenv(key);
+        return value == null || value.isBlank() ? fallback : value;
+    }
 
     static Map<String, Long> listLibrary(String base) throws Exception {
         Map<String, Long> result = new HashMap<>();

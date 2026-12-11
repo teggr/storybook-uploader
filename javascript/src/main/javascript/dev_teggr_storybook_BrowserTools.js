@@ -9,6 +9,16 @@ var audioState = "";
         callback.complete(window.location.origin);
     };
 
+    o.redirectToLogin_ = function(callback) {
+        window.location.assign("/login");
+        callback.complete();
+    };
+
+    o.signOut_ = function(callback) {
+        window.location.assign("/logout");
+        callback.complete();
+    };
+
     o.chooseMp3__java_lang_String = function(param1, callback) {
         if (importState === "VALIDATING" || importState.indexOf("UPLOADING") === 0) {
             callback.error(new Error("An import is already running"));
@@ -30,7 +40,7 @@ var audioState = "";
             data.append("file", file);
             var xhr = new XMLHttpRequest();
             xhr.open("POST", "/api/library");
-            xhr.setRequestHeader("X-Storybook-Token", param1);
+            xhr.setRequestHeader("X-CSRF-TOKEN", param1);
             xhr.timeout = 120000;
             xhr.upload.onprogress = function(e) {
                 importState = e.lengthComputable && e.loaded < e.total
@@ -38,9 +48,11 @@ var audioState = "";
             };
             xhr.onload = function() {
                 if (xhr.status >= 200 && xhr.status < 300) importState = "COMPLETE";
+                else if (xhr.status === 403) importState = "ERROR:Request rejected. Reload the page and try again.";
                 else {
                     try { importState = "ERROR:" + JSON.parse(xhr.responseText).error; }
                     catch (e) { importState = "ERROR:MP3 import failed (" + xhr.status + ")."; }
+                    if (xhr.status === 401) window.location.assign("/login");
                 }
             };
             xhr.onerror = function() { importState = "ERROR:Cannot reach the local backend."; };

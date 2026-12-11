@@ -39,8 +39,6 @@ RUN set -eu; \
 WORKDIR /app
 COPY --from=build /src/backend/target/storybook-backend-*.jar /app/app.jar
 ENV STORYBOOK_DATA=/data \
-    STORYBOOK_CONTAINER=true \
-    SERVER_ADDRESS=0.0.0.0 \
     PORT=8080
 VOLUME ["/data"]
 EXPOSE 8080

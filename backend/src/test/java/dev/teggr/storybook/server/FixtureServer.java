@@ -2,10 +2,10 @@ package dev.teggr.storybook.server;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
@@ -17,6 +17,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 final class FixtureServer implements AutoCloseable {
     private final Map<String, Object> properties;
@@ -27,12 +29,17 @@ final class FixtureServer implements AutoCloseable {
     private MockMvc mvc;
 
     FixtureServer(Path data, Path web, int port, MediaTools media, TonieService tonies) {
+        this(data, web, port, media, tonies, Map.of());
+    }
+
+    FixtureServer(Path data, Path web, int port, MediaTools media, TonieService tonies, Map<String, Object> overrides) {
         this.port = port;
         this.media = media;
         this.tonies = tonies;
-        properties = Map.of("storybook.data", data.toAbsolutePath().toString(),
+        properties = new HashMap<>(Map.of("storybook.data", data.toAbsolutePath().toString(),
                 "storybook.web-root", web.toAbsolutePath().toString(), "server.port", port,
-                "server.address", "127.0.0.1", "spring.main.banner-mode", "off");
+                "server.address", "127.0.0.1", "spring.main.banner-mode", "off"));
+        properties.putAll(overrides);
         var mock = new AnnotationConfigWebApplicationContext();
         mock.setServletContext(new MockServletContext());
         mock.getEnvironment().getPropertySources().addFirst(new MapPropertySource("fixture", properties));
@@ -42,7 +49,9 @@ final class FixtureServer implements AutoCloseable {
             mock.refresh();
             context = mock;
             tonies.setCredentials(context.getBean(Credentials.class));
-            mvc = MockMvcBuilders.webAppContextSetup(mock).apply(springSecurity()).build();
+            mvc = MockMvcBuilders.webAppContextSetup(mock)
+                    .defaultRequest(MockMvcRequestBuilders.get("/").with(user("articulate")))
+                    .apply(springSecurity()).build();
         } catch (RuntimeException error) {
             mock.close();
             throw error;
@@ -67,7 +76,10 @@ final class FixtureServer implements AutoCloseable {
 
     Response handle(Request request) throws Exception {
         var builder = MockMvcRequestBuilders.request(request.method, URI.create(request.target)).content(request.body);
-        request.headers.forEach(builder::header);
+        request.headers.forEach((name, value) -> {
+            if (!"X-CSRF-TOKEN".equalsIgnoreCase(name)) builder.header(name, value);
+        });
+        if (request.headers.containsKey("X-CSRF-TOKEN")) builder.with(csrf().asHeader());
         builder.with(incoming -> { incoming.setLocalPort(port); return incoming; });
         var result = mvc.perform(builder).andReturn();
         if (result.getRequest().isAsyncStarted()) {
@@ -92,8 +104,8 @@ final class FixtureServer implements AutoCloseable {
     }
 
     @TestConfiguration
-    @EnableAutoConfiguration(exclude = UserDetailsServiceAutoConfiguration.class)
-    @Import({Services.class, AppSettings.class, LocalSecurity.class, RequestBodies.class,
+    @EnableAutoConfiguration
+    @Import({Services.class, AppSettings.class, RequestBodies.class,
             SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             ConfigController.class, YouTubeController.class, TonieController.class,
             JobsController.class, LibraryController.class, WebController.class})
