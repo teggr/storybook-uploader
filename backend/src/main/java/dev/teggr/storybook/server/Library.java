@@ -4,11 +4,12 @@ import dev.teggr.storybook.ApiContracts.AudioView;
 import java.io.*;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
 final class Library implements AutoCloseable {
-    private final Sqlite db;
+    private final FileStore store;
     private final FileChannel directoryLock;
     final Path root, staging;
     record Audio(String id, String title, double duration, long bytes, String created, String source, String creator, boolean artwork) {
@@ -22,32 +23,20 @@ final class Library implements AutoCloseable {
         staging = this.root.resolve("staging");
         Files.createDirectories(staging);
         directoryLock = FileChannel.open(this.root.resolve(".library.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        Sqlite connection = null;
         try {
             try {
                 if (directoryLock.tryLock() == null) throw new IOException("This audio library is already open in another backend.");
             } catch (OverlappingFileLockException e) {
                 throw new IOException("This audio library is already open in another backend.", e);
             }
-            connection = new Sqlite(this.root.resolve("library.db").toString());
-            db = connection;
+            store = new FileStore(this.root);
             initialize();
         } catch (Exception e) {
-            if (connection != null) connection.close();
             try { directoryLock.close(); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
     }
     private void initialize() throws Exception {
-        db.execute("CREATE TABLE IF NOT EXISTS audio (id TEXT PRIMARY KEY,title TEXT NOT NULL,duration REAL NOT NULL,bytes INTEGER NOT NULL,created TEXT NOT NULL,source TEXT NOT NULL)", new Object[0]);
-        db.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY,body TEXT NOT NULL)", new Object[0]);
-        Set<String> columns = new HashSet<>();
-        for (Object value : db.query("PRAGMA table_info(audio)", new Object[0]))
-            columns.add((String) ((Map<?, ?>) value).get("name"));
-        if (!columns.contains("creator"))
-            db.execute("ALTER TABLE audio ADD COLUMN creator TEXT NOT NULL DEFAULT ''", new Object[0]);
-        if (!columns.contains("artwork"))
-            db.execute("ALTER TABLE audio ADD COLUMN artwork BLOB", new Object[0]);
         try (var files = Files.list(this.root)) {
             for (Path p : files.filter(p -> p.toString().endsWith(".deleting")).toList()) {
                 String id = p.getFileName().toString().replace(".deleting", "");
@@ -91,21 +80,26 @@ final class Library implements AutoCloseable {
         return list(search, "recent");
     }
     synchronized List<Audio> list(String search, String sort) throws IOException {
-        String order = switch (sort) {
-            case "", "recent" -> "created DESC, id ASC";
-            case "title" -> "title COLLATE NOCASE ASC, created DESC, id ASC";
+        Comparator<Audio> recent = Comparator.comparing(Audio::created).reversed().thenComparing(Audio::id);
+        Comparator<Audio> order = switch (sort) {
+            case "", "recent" -> recent;
+            case "title" -> Comparator.comparing((Audio a) -> sqliteNoCase(a.title()),
+                    (a, b) -> Arrays.compareUnsigned(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8)))
+                    .thenComparing(recent);
             default -> throw new Problem(400, "Invalid library sort order.");
         };
         List<Audio> result = new ArrayList<>();
-        for (Object value : db.query("SELECT id,title,duration,bytes,created,source,creator,artwork IS NOT NULL AS has_artwork FROM audio ORDER BY " + order, new Object[0])) {
-            Map<?, ?> row = (Map<?, ?>) value;
-            Audio a = new Audio((String) row.get("id"), (String) row.get("title"),
-                    ((Number) row.get("duration")).doubleValue(), ((Number) row.get("bytes")).longValue(),
-                    (String) row.get("created"), (String) row.get("source"), (String) row.get("creator"),
-                    ((Number) row.get("has_artwork")).intValue() != 0);
+        for (FileStore.StoredAudio item : store.audio()) {
+            Audio a = item.view();
             if (a.title().toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))) result.add(a);
         }
+        result.sort(order);
         return result;
+    }
+    private static String sqliteNoCase(String value) {
+        StringBuilder result = new StringBuilder(value.length());
+        for (char c : value.toCharArray()) result.append(c >= 'A' && c <= 'Z' ? (char) (c + 32) : c);
+        return result.toString();
     }
     synchronized Audio get(String id) throws IOException {
         return list("").stream().filter(a -> a.id().equals(id)).findFirst()
@@ -125,8 +119,7 @@ final class Library implements AutoCloseable {
         Path target = file(id);
         Files.move(mp3, target, StandardCopyOption.ATOMIC_MOVE);
         try {
-            db.execute("INSERT INTO audio (id,title,duration,bytes,created,source,creator) VALUES (?,?,?,?,?,?,?)",
-                    new Object[] {id, title, duration, a.bytes(), a.created(), source, creator});
+            store.saveAudio(new FileStore.StoredAudio(id, title, duration, a.bytes(), a.created(), source, creator, null));
         } catch (IOException e) {
             try { Files.delete(target); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
@@ -140,17 +133,12 @@ final class Library implements AutoCloseable {
         if (title.isBlank() || title.length() > 200) throw new Problem(400, "Audio titles must contain 1-200 characters.");
         if (created.isBlank() || created.length() > 64) throw new Problem(400, "The created timestamp must contain 1-64 characters.");
         if (source.length() > 2048 || creator.length() > 512) throw new Problem(400, "The source or creator is too long.");
-        if (db.queryOne("SELECT 1 FROM audio WHERE id=?", new Object[] {id}) != null || Files.exists(target))
+        if (store.audio(id) != null || Files.exists(target))
             throw new Problem(409, "Audio " + id + " is already in the library.");
         long bytes = Files.size(mp3);
         Files.move(mp3, target, StandardCopyOption.ATOMIC_MOVE);
         try {
-            if (artwork == null)
-                db.execute("INSERT INTO audio (id,title,duration,bytes,created,source,creator) VALUES (?,?,?,?,?,?,?)",
-                        new Object[] {id, title, duration, bytes, created, source, creator});
-            else
-                db.execute("INSERT INTO audio (id,title,duration,bytes,created,source,creator,artwork) VALUES (?,?,?,?,?,?,?,?)",
-                        new Object[] {id, title, duration, bytes, created, source, creator, artwork});
+            store.saveAudio(new FileStore.StoredAudio(id, title, duration, bytes, created, source, creator, artwork));
         } catch (IOException e) {
             try { Files.delete(target); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
@@ -159,14 +147,16 @@ final class Library implements AutoCloseable {
     }
     synchronized void saveArtwork(String id, byte[] bytes) throws IOException {
         file(id);
-        if (db.execute("UPDATE audio SET artwork=? WHERE id=?", new Object[] {bytes, id}) != 1)
-            throw new Problem(404, "Audio was not found in the library.");
+        FileStore.StoredAudio item = store.audio(id);
+        if (item == null) throw new Problem(404, "Audio was not found in the library.");
+        store.saveAudio(new FileStore.StoredAudio(item.id(), item.title(), item.duration(), item.bytes(),
+                item.created(), item.source(), item.creator(), bytes));
     }
     synchronized byte[] artwork(String id) throws IOException {
         file(id);
-        Map<?, ?> row = db.queryOne("SELECT artwork FROM audio WHERE id=?", new Object[] {id});
-        if (row == null) throw new Problem(404, "Audio was not found in the library.");
-        byte[] bytes = (byte[]) row.get("artwork");
+        FileStore.StoredAudio item = store.audio(id);
+        if (item == null) throw new Problem(404, "Audio was not found in the library.");
+        byte[] bytes = item.artwork();
         if (bytes == null) throw new Problem(404, "Artwork is not available.");
         return bytes;
     }
@@ -175,7 +165,7 @@ final class Library implements AutoCloseable {
         Path original = file(id), tombstone = root.resolve(id + ".deleting");
         Files.move(original, tombstone);
         try {
-            db.execute("DELETE FROM audio WHERE id=?", new Object[] {id});
+            store.deleteAudio(id);
         } catch (IOException e) {
             try { Files.move(tombstone, original); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
@@ -183,15 +173,15 @@ final class Library implements AutoCloseable {
         Files.delete(tombstone);
     }
     synchronized void saveJob(Map<String, Object> job) throws IOException {
-        db.execute("INSERT OR REPLACE INTO jobs VALUES (?,?)", new Object[] {Json.text(job, "id"), Json.write(job)});
+        store.saveJob(job);
     }
     synchronized List<Map<String, Object>> jobs() throws Exception {
         List<Map<String, Object>> result = new ArrayList<>();
-        for (Object value : db.query("SELECT body FROM jobs ORDER BY rowid DESC LIMIT 50", new Object[0]))
-            result.add(Json.object((String) ((Map<?, ?>) value).get("body")));
+        for (FileStore.StoredJob job : store.jobs().stream().limit(50).toList())
+            result.add(job.job());
         return result;
     }
     public synchronized void close() throws Exception {
-        try { db.close(); } finally { directoryLock.close(); }
+        directoryLock.close();
     }
 }

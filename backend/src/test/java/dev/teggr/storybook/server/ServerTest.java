@@ -74,6 +74,21 @@ class ServerTest {
         assertThrows(IllegalStateException.class, () -> new AppSettings(new MockEnvironment()
                 .withProperty("cn1.server.address", "0.0.0.0")));
     }
+    @Test void allowsHttpsOriginsOnlyForExplicitlyAllowedProxyHosts() throws Exception {
+        var properties = new MockEnvironment().withProperty("storybook.allowed-hosts", "storybook.example");
+        LocalSecurity security = new LocalSecurity(new AppSettings(properties));
+        assertDoesNotThrow(() -> security.checkOrigin(servletRequest("POST", "/api/jobs", Map.of(
+                "Host", "storybook.example", "Origin", "https://storybook.example",
+                "X-Storybook-Token", security.token()))));
+        for (String origin : List.of("https://evil.example", "https://storybook.example.evil", "http://evil.example")) {
+            assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(servletRequest("POST", "/api/jobs", Map.of(
+                    "Host", "storybook.example", "Origin", origin, "X-Storybook-Token", security.token())))).status);
+        }
+        assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(servletRequest("GET", "/api/config", Map.of(
+                "Host", "localhost:8080", "Origin", "https://localhost:8080")))).status);
+        assertEquals(403, assertThrows(Problem.class, () -> security.checkOrigin(servletRequest("POST", "/api/jobs", Map.of(
+                "Host", "storybook.example", "Origin", "https://storybook.example")))).status);
+    }
     @Test void containerBindingRetainsLocalRequestProtection() throws Exception {
         var properties = new MockEnvironment().withProperty("cn1.server.address", "0.0.0.0")
                 .withProperty("storybook.container", "true");
@@ -194,11 +209,9 @@ class ServerTest {
             assertFalse(body.contains("upstream response"));
         }
     }
-    @Test void databaseFailuresDoNotExposeSqlDetails() throws Exception {
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService());
-             var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("library.db"));
-             var statement = db.createStatement()) {
-            statement.execute("DROP TABLE audio");
+    @Test void storageFailuresDoNotExposeFilesystemDetails() throws Exception {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
+            Files.writeString(root.resolve("records").resolve("audio").resolve("broken.json"), "{");
             var response = server.handle(request("GET", "/api/library", Map.of("Host", "localhost:8080")));
             assertEquals(502, response.getStatus());
             String error = Json.text(Json.object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "error");

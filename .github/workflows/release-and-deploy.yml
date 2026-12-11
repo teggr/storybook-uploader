@@ -1,0 +1,125 @@
+name: Release and deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.1.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - name: Cache Maven packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.jbang
+            ~/.m2/repository
+          key: maven-${{ runner.os }}-deps
+          restore-keys: |
+            maven-${{ runner.os }}-
+
+      - name: Get current Maven version
+        id: get_version
+        run: |
+          CURRENT_VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout --file pom.xml)
+          [[ "$CURRENT_VERSION" =~ ^[0-9]+(\.[0-9]+)*-SNAPSHOT$ ]] || { echo "Expected a numeric SNAPSHOT version." >&2; exit 1; }
+          echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Current version: $CURRENT_VERSION"
+
+      - name: Set release version
+        id: set_release_version
+        run: |
+          mvn -B versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+          RELEASE_VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout --file pom.xml)
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "Invalid release version." >&2; exit 1; }
+          existing="$(git ls-remote --tags origin "refs/tags/v$RELEASE_VERSION")"
+          test -z "$existing" || { echo "Release tag already exists." >&2; exit 1; }
+          echo "release_version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release version: $RELEASE_VERSION"
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git commit -am "Set release version $RELEASE_VERSION"
+        shell: bash
+
+      - name: Test backend
+        run: mvn -B -Dcodename1.platform=backend test
+
+      - name: Build with Maven
+        run: mvn -B -Pdocker clean package --file pom.xml
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Push Docker image
+        run: mvn -B -N -Pdocker docker:push --file pom.xml
+
+      - name: Setup JBang
+        uses: jbangdev/setup-jbang@2b1b465a7b75f4222b81426f23a01e013aa7b95c
+
+      - name: Write private key to file
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY" || { echo "PRIVATE_KEY is required." >&2; exit 1; }
+          mkdir -p ~/.ssh
+          umask 077
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+          printf 'PRIVATE_KEY=%s/.ssh/id_rsa\n' "$HOME" >> "$GITHUB_ENV"
+
+      - name: Create deploy4j secrets file
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          mkdir -p .deploy4j
+          umask 077
+          cat > .deploy4j/secrets <<'EOF'
+          DOCKER_USERNAME=$DOCKER_USERNAME
+          DOCKER_PASSWORD=$DOCKER_PASSWORD
+          PRIVATE_KEY=$PRIVATE_KEY
+          PRIVATE_KEY_PASSPHRASE=$PRIVATE_KEY_PASSPHRASE
+          EOF
+
+      - name: Deploy application with deploy4j via jbang
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.PRIVATE_KEY_PASSPHRASE }}
+          RELEASE_VERSION: ${{ steps.set_release_version.outputs.release_version }}
+        run: jbang --java 25 dev.deploy4j:deploy4j-cli:0.0.6 deploy --version "$RELEASE_VERSION"
+
+      - name: Tag release
+        env:
+          RELEASE_VERSION: ${{ steps.set_release_version.outputs.release_version }}
+        run: |
+          git tag -a "v$RELEASE_VERSION" -m "Release $RELEASE_VERSION"
+          git push origin "v$RELEASE_VERSION"
+
+      - name: Set next SNAPSHOT version
+        id: set_next_version
+        run: |
+          mvn -B versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+          NEXT_VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout --file pom.xml)
+          echo "next_version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Next snapshot version: $NEXT_VERSION"
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git commit -am "Set snapshot version $NEXT_VERSION"
+          git push origin "$GITHUB_REF_NAME"
+        shell: bash

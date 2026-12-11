@@ -70,7 +70,8 @@ public class LocalSecurity extends OncePerRequestFilter {
                 && !settings.allowedHosts.contains(normalized))
             throw new Problem(403, "Use the localhost application address.");
         String origin = request.getHeader("Origin");
-        if (origin != null && !origin.equals("http://" + host))
+        if (origin != null && !origin.equals("http://" + host)
+                && !(settings.allowedHosts.contains(normalized) && origin.equals("https://" + host)))
             throw new Problem(403, "Cross-origin access is not allowed.");
         if (!Set.of("GET", "HEAD").contains(request.getMethod())
                 && !token.equals(request.getHeader(Protocol.TOKEN_HEADER)))
