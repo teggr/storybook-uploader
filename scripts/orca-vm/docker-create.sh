@@ -11,12 +11,8 @@ known_hosts="${ORCA_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
 docker image inspect "$base_image" >/dev/null 2>&1 || {
   echo "Missing $base_image: run scripts/orca-vm/docker-base-build.sh first" >&2; exit 1; }
 
-# Tokens go in only as ephemeral container env (never argv, files, or the image).
 export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}}"
 [ -n "$GH_TOKEN" ] || { echo "No git token: set GH_TOKEN/GITHUB_TOKEN or run gh auth login" >&2; exit 1; }
-[ -n "${COPILOT_GITHUB_TOKEN:-}" ] || echo "warning: COPILOT_GITHUB_TOKEN unset; the Copilot CLI will be unauthenticated" >&2
-env_args=(-e GH_TOKEN)
-[ -z "${COPILOT_GITHUB_TOKEN:-}" ] || env_args+=(-e COPILOT_GITHUB_TOKEN)
 
 if [ ! -f "$key" ]; then
   mkdir -p "$here/.keys"; chmod 700 "$here/.keys"
@@ -28,8 +24,23 @@ name="orca-$(printf '%s-%s' "${ORCA_RECIPE_ID:-storybook}" "${ORCA_VM_INSTANCE_I
 docker rm -f "$name" >/dev/null 2>&1 || true
 trap 'rc=$?; [ $rc -eq 0 ] || docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
-docker run -d --name "$name" -p 127.0.0.1::22 -e "ORCA_SSH_PUBLIC_KEY=$pubkey" "${env_args[@]}" "$base_image" >/dev/null
+docker run -d --name "$name" -p 127.0.0.1::22 -e "ORCA_SSH_PUBLIC_KEY=$pubkey" "$base_image" >/dev/null
 port="$(docker port "$name" 22/tcp | head -n1 | sed 's/.*://')"
+
+broker_ready=
+for _ in $(seq 1 30); do
+  if docker exec "$name" python3 /usr/local/libexec/orca-credentials.py ping >/dev/null 2>&1; then
+    broker_ready=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$broker_ready" ] || { docker logs "$name" >&2; echo "Credential broker did not start" >&2; exit 1; }
+
+python3 -c 'import json,os,sys; json.dump({
+    "GH_TOKEN": os.environ["GH_TOKEN"],
+    "COPILOT_GITHUB_TOKEN": os.environ.get("COPILOT_GITHUB_TOKEN", "")
+}, sys.stdout)' | docker exec -i "$name" python3 /usr/local/libexec/orca-credentials.py set
 
 for _ in $(seq 1 30); do
   hostkey="$(docker exec "$name" cat /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null | awk '{print $1" "$2}')" && [ -n "$hostkey" ] && break

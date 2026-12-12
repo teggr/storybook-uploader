@@ -23,7 +23,12 @@ RUN echo "JAVA_HOME=$JAVA_HOME" >> /etc/environment \
  && echo "PATH=$JAVA_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" >> /etc/environment
 
 COPY entrypoint.sh /usr/local/bin/orca-docker-ssh-entrypoint
-RUN chmod 0755 /usr/local/bin/orca-docker-ssh-entrypoint
+COPY credentials.py /usr/local/libexec/orca-credentials.py
+RUN chmod 0755 /usr/local/bin/orca-docker-ssh-entrypoint /usr/local/libexec/orca-credentials.py \
+ && rm /usr/local/bin/copilot \
+ && ln -s /usr/local/libexec/orca-credentials.py /usr/local/bin/copilot \
+ && ln -s /usr/local/libexec/orca-credentials.py /usr/local/bin/gh \
+ && su orca -c "git config --global credential.https://github.com.helper '!gh auth git-credential'"
 
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/orca-docker-ssh-entrypoint"]
