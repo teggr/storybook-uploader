@@ -18,6 +18,10 @@ RUN id -u orca >/dev/null 2>&1 || useradd -m -s /bin/bash orca \
  && install -d -m 0755 -o orca -g orca /workspace \
  && rm -f /etc/ssh/ssh_host_*
 
+# SSH sessions don't inherit image ENV; expose the JDK through pam_env.
+RUN echo "JAVA_HOME=$JAVA_HOME" >> /etc/environment \
+ && echo "PATH=$JAVA_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" >> /etc/environment
+
 COPY entrypoint.sh /usr/local/bin/orca-docker-ssh-entrypoint
 RUN chmod 0755 /usr/local/bin/orca-docker-ssh-entrypoint
 

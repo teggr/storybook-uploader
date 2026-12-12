@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-auth_image="${ORCA_AUTH_IMAGE:-orca-storybook-auth:local}"
+base_image="${ORCA_BASE_IMAGE:-orca-storybook-base:local}"
 repo_url="${ORCA_REPO_URL:-https://github.com/teggr/storybook-uploader.git}"
 repo_ref="${ORCA_REPO_REF:-main}"
 project_root="/workspace/storybook-uploader"
@@ -8,8 +8,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 key="$here/.keys/id_ed25519"
 known_hosts="${ORCA_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
 
-docker image inspect "$auth_image" >/dev/null 2>&1 || {
-  echo "Missing $auth_image: run docker-base-build.sh then docker-base-auth.sh first" >&2; exit 1; }
+docker image inspect "$base_image" >/dev/null 2>&1 || {
+  echo "Missing $base_image: run scripts/orca-vm/docker-base-build.sh first" >&2; exit 1; }
+
+# Tokens go in only as ephemeral container env (never argv, files, or the image).
+export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}}"
+[ -n "$GH_TOKEN" ] || { echo "No git token: set GH_TOKEN/GITHUB_TOKEN or run gh auth login" >&2; exit 1; }
+[ -n "${COPILOT_GITHUB_TOKEN:-}" ] || echo "warning: COPILOT_GITHUB_TOKEN unset; the Copilot CLI will be unauthenticated" >&2
+env_args=(-e GH_TOKEN)
+[ -z "${COPILOT_GITHUB_TOKEN:-}" ] || env_args+=(-e COPILOT_GITHUB_TOKEN)
 
 if [ ! -f "$key" ]; then
   mkdir -p "$here/.keys"; chmod 700 "$here/.keys"
@@ -21,7 +28,7 @@ name="orca-$(printf '%s-%s' "${ORCA_RECIPE_ID:-storybook}" "${ORCA_VM_INSTANCE_I
 docker rm -f "$name" >/dev/null 2>&1 || true
 trap 'rc=$?; [ $rc -eq 0 ] || docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
-docker run -d --name "$name" -p 127.0.0.1::22 -e "ORCA_SSH_PUBLIC_KEY=$pubkey" "$auth_image" >/dev/null
+docker run -d --name "$name" -p 127.0.0.1::22 -e "ORCA_SSH_PUBLIC_KEY=$pubkey" "${env_args[@]}" "$base_image" >/dev/null
 port="$(docker port "$name" 22/tcp | head -n1 | sed 's/.*://')"
 
 for _ in $(seq 1 30); do

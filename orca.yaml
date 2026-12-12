@@ -3,6 +3,7 @@ environmentRecipes:
     name: Local Docker (SSH)
     create: ./scripts/orca-vm/docker-create.sh
     destroy: ./scripts/orca-vm/docker-destroy.sh
+    passEnv: [GH_TOKEN, GITHUB_TOKEN, COPILOT_GITHUB_TOKEN, DOCKER_HOST]
     timeoutSeconds:
       create: 600
       destroy: 120
