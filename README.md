@@ -1,10 +1,13 @@
 # storybook-uploader
 
-Java/Maven [Codename One](https://www.codenameone.com) web app for adding
-YouTube audio and saved MP3s to your Creative Tonies. Its Spring Boot 4.2.0
-backend runs on the JVM and serves the browser application. The backend binds
+Java/Maven web app for adding YouTube audio and saved MP3s to your Creative
+Tonies. Spring Boot serves its Spring MVC, j2html and HTMX interface. It binds
 to all interfaces by default; publish it only through a trusted, restricted
 route. The browser application requires a username and password.
+
+**Migration in progress:** the MVC interface is now the default, but legacy API
+and Codename One source cleanup, the remaining documentation below, and visual
+comparison against the previous interface are not yet complete.
 
 ## Prerequisites
 
@@ -21,10 +24,9 @@ executable paths. Library playback/listing does not need yt-dlp or Tonie credent
 From the repository root in PowerShell:
 
 ```powershell
-.\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
-.\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' -Pdistribution package
+.\mvnw.cmd package
 $version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
-java -jar ".\backend\target\storybook-backend-$version.jar"
+java -jar ".\target\storybook-$version.jar"
 ```
 
 Open **http://localhost:8080/** and sign in with `articulate` / `change-me` by
@@ -42,57 +44,27 @@ rather than loading the entire MP3 into memory. Spring's multipart file threshol
 is zero; the default file limit is 250 MiB and total request allowance is 251 MiB.
 JSON requests are limited to 16 KiB, including chunked requests. `PORT` overrides 8080.
 
-The frontend is real Codename One Java/CSS, compiled locally to JavaScript. No
-Codename One cloud-build account is required. Its small browser-native bridge
-handles only the browser file chooser/import transport and audio playback.
-The backend uses Spring MVC, constructor injection, Jakarta request validation,
-and Spring Security. It stores library metadata and jobs in JSON files and MP3s
-on disk. Shared JSON contracts remain framework-neutral. The library acquires
-its data-directory lock before reading or changing stored records.
+The application stores library metadata and jobs in JSON files and MP3s on disk.
+The library acquires its data-directory lock before reading or changing stored records.
 
 The backend intentionally requires a JVM; native binaries are not supported. Its
 single job worker and JDK process-tree cleanup are retained for safe interruption
 and descendant termination during shutdown.
 
-To build just the browser artifact:
-
-```powershell
-.\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
-```
-
-After changing the frontend, rebuild it and package with `-Pdistribution` again, then close all app
-tabs and reopen it so Codename One's cached browser bundle can update. Restart the backend
-after a backend change. Maven resolves Codename One releases from its official
-repository, alongside Spring Boot and ordinary dependencies from Maven Central.
-For compatibility with older cached browser bundles, API requests can send the same
-session-bound CSRF token in either `X-CSRF-TOKEN` or the legacy `X-Storybook-Token` header.
-
-For an API-only backend, omit `-Pdistribution` (use `clean package` after a
-distribution build to remove staged assets). The API still runs, but browser
-requests return 503 when no bundle is installed. For development, set
-`STORYBOOK_WEB_ROOT` to an absolute directory containing the extracted browser ZIP.
-The distribution profile stages the complete JavaScript ZIP into the executable jar;
-it fails explicitly if the frontend has not been built.
-
 ### Configuration compatibility
 
 Standard Spring command-line/system properties and environment variables work,
 including `server.port` / `SERVER_PORT`, `server.address` / `SERVER_ADDRESS`,
-`storybook.data` / `STORYBOOK_DATA`, and `storybook.web-root` / `STORYBOOK_WEB_ROOT`.
+`storybook.data` / `STORYBOOK_DATA`.
 External settings can be loaded with `--spring.config.additional-location=...`.
-Explicit Spring settings take precedence over legacy aliases, then defaults apply.
-`PORT`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported. Legacy
-`CN1_SERVER_PORT` and `CN1_WEBAPP_ROOT` (and their dotted property equivalents)
-are supported too. Spring Boot's `server.address` setting can still override its
-normal all-interface bind address.
+`PORT`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported. `server.port`
+takes precedence over `PORT`. The default data directory when running from the
+repository root remains `backend/data` to preserve existing installations.
 
 `spring.servlet.multipart.max-file-size` must allow at least 250 MiB and
 `spring.servlet.multipart.max-request-size` at least 251 MiB; application imports
 remain capped at 250 MiB even if these allowances are higher.
-`CN1_HTTP_MAX_UPLOAD_MB` supplies the legacy default total allowance.
-Both it and `CN1_HTTP_MAX_SPOOLED_BODY_MB`, when supplied, must be integers of at
-least 251. Spring always spools multipart files to disk; no launcher subprocess
-or Codename One backend configuration is required.
+Spring always spools multipart files to disk.
 
 ## Docker image
 
@@ -105,7 +77,7 @@ $version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evalu
 
 This opt-in Maven profile builds a versioned
 `teggr/storybook-uploader:<project-version>` image through the Fabric8 Docker
-Maven plugin. The multi-stage build compiles the backend and browser bundle;
+Maven plugin. The multi-stage build packages the application;
 the runtime contains Java 17, ffmpeg/ffprobe, yt-dlp, and Deno
 for YouTube's JavaScript challenges. It does not start containers or push images.
 Override the image name with `'-Ddocker.image=your-registry/storybook:your-tag'`.
@@ -325,9 +297,8 @@ large upload, raise its read timeout or copy the entire data directory instead
 ## Verification
 
 ```powershell
-.\mvnw.cmd '-Dcodename1.platform=backend' test
-.\mvnw.cmd package '-Dcodename1.platform=javascript' '-Dcodename1.buildTarget=local-javascript'
-.\mvnw.cmd -pl backend -am '-Dcodename1.platform=backend' -Pdistribution package
+.\mvnw.cmd test
+.\mvnw.cmd package
 ```
 
 Backend tests exercise persistence/recovery, URL and MP3 validation, process
@@ -337,15 +308,14 @@ protection. The real-media validation test requires ffmpeg/ffprobe.
 An explicit **test-only** browser fixture can exercise the UI without credentials:
 
 ```powershell
-.\mvnw.cmd -pl shared -am '-Dcodename1.platform=backend' '-DskipTests=true' install
-.\mvnw.cmd -pl backend '-Dcodename1.platform=backend' test-compile `
+.\mvnw.cmd test-compile `
   org.codehaus.mojo:exec-maven-plugin:3.5.0:java `
   '-Dexec.mainClass=dev.teggr.storybook.server.BrowserFixture' '-Dexec.classpathScope=test'
 ```
 
-It serves http://localhost:18080/ after building/staging the frontend as above.
+It serves http://localhost:18080/.
 All fixture stories/characters are labelled `TEST`; YouTube work and Tonie uploads
-are simulated. It uses separate throwaway data under the backend build directory.
+are simulated. It uses separate throwaway data under the root build directory.
 The fixture is not included in the production backend artifact. A fixture pass
 does not establish that a real Tonie account upload succeeds.
 
