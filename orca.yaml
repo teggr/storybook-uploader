@@ -1,0 +1,11 @@
+environmentRecipes:
+  - id: docker-ssh
+    name: Local Docker (SSH)
+    create: ./scripts/orca-vm/docker-create.sh
+    destroy: ./scripts/orca-vm/docker-destroy.sh
+    timeoutSeconds:
+      create: 600
+      destroy: 120
+
+scripts:
+  setup: sh ./mvnw -B -ntp -DskipTests compile
