@@ -5,13 +5,15 @@ Tonies. Spring Boot serves its Spring MVC, j2html and HTMX interface. It binds
 to all interfaces by default; publish it only through a trusted, restricted
 route. The browser application requires a username and password.
 
-**Migration in progress:** the MVC interface is now the default, but legacy API
-and Codename One source cleanup, the remaining documentation below, and visual
-comparison against the previous interface are not yet complete.
+**Migration in progress:** the MVC interface is now the default and the legacy
+Codename One modules have been removed. Legacy API cleanup, the remaining
+documentation below, and visual comparison against the previous interface are
+not yet complete.
 
 ## Prerequisites
 
-* JDK 17 or newer. The included Maven wrapper downloads Maven.
+* JDK 25 LTS, matching the compiler target, CI, and Docker image.
+  The included Maven wrapper downloads Maven.
 * [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube preview/download.
 * [ffmpeg and ffprobe](https://ffmpeg.org) for MP3 conversion and validation.
 * Your my.tonies.com username/password for managing and uploading to Tonies.
@@ -59,7 +61,7 @@ including `server.port` / `SERVER_PORT`, `server.address` / `SERVER_ADDRESS`,
 External settings can be loaded with `--spring.config.additional-location=...`.
 `PORT`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported. `server.port`
 takes precedence over `PORT`. The default data directory when running from the
-repository root remains `backend/data` to preserve existing installations.
+repository root is `.data`.
 
 `spring.servlet.multipart.max-file-size` must allow at least 250 MiB and
 `spring.servlet.multipart.max-request-size` at least 251 MiB; application imports
@@ -94,9 +96,9 @@ docker run -d --name storybook --stop-timeout 30 `
   "teggr/storybook-uploader:$version"
 ```
 
-Open http://localhost:8080/. To reuse a desktop library, mount its `backend\data`
-directory instead. The image runs as root inside the container, matching the
-Articulate and Yorkshire Golf services; a Docker-created bind-mount directory
+Open http://localhost:8080/. To reuse a desktop library, mount its existing
+`backend\data` directory instead. The image runs as root inside the container,
+matching the Articulate and Yorkshire Golf services; a Docker-created bind-mount directory
 is therefore writable without a separate UID/GID ownership setup. A Docker
 named volume mounted at `/data` is also supported. Mount the whole directory
 and use only one container per data directory.
@@ -134,9 +136,9 @@ should survive application restarts; otherwise they expire when the app restarts
 The deployment configuration passes this key to the container.
 
 The manually triggered **Release and deploy** GitHub Actions workflow follows
-Articulate's release flow: it removes `-SNAPSHOT` from all modules, tests the
-backend, builds and pushes the versioned Docker image, deploys it, creates the
-`v<version>` tag, and advances `main` to the next snapshot. It requires Actions
+Articulate's release flow: it removes `-SNAPSHOT` from the project version,
+tests the application, builds and pushes the versioned Docker image, deploys it,
+creates the `v<version>` tag, and advances `main` to the next snapshot. It requires Actions
 to have permission to write repository contents. Configure these repository
 secrets in GitHub before running it:
 
@@ -206,11 +208,14 @@ Finished activity can be dismissed from the page.
 
 ## Storage and recovery
 
-MP3s, library metadata, recent job state, and `tonie-credentials.json` live in `backend\data` by default,
-outside Maven's build directories. Set `STORYBOOK_DATA` to an absolute directory
-to choose another location. Launching from either the repository root or backend
-module uses the same backend data directory. When running a copied jar elsewhere,
-set `STORYBOOK_DATA` explicitly; otherwise data is relative to that working directory.
+MP3s, library metadata, recent job state, and `tonie-credentials.json` live in
+`.data` under the working directory by default. From the repository root this is
+the repository's `.data` directory, which is git-ignored. Set `STORYBOOK_DATA`
+to an absolute directory to choose another location. When running a copied jar
+elsewhere, data defaults to `.data` under that working directory.
+Existing installations that still use `backend\data` should copy that directory
+to `.data` while the backend is stopped, or set `STORYBOOK_DATA` to the existing
+directory.
 Back up the entire directory while the backend is
 stopped. Files are retained until explicitly deleted; `mvn clean` does not remove them.
 The credential file contains the username and password in **plaintext**. It is
@@ -243,10 +248,13 @@ directory, including SQLite's `-wal` and `-shm` files if present. Install
 from the repository root, replacing the path with your actual data directory:
 
 ```powershell
-jbang .\scripts\SqliteToFiles.java .\backend\data
+jbang .\scripts\SqliteToFiles.java .\.data
 ```
 
-For Docker, run the command on the host against the directory mounted at
+For an existing installation whose data is still in `backend\data`, use that
+path instead of `.\.data` and set `STORYBOOK_DATA` to the same directory when
+starting the new application. For Docker, run the command on the host against
+the directory mounted at
 `/data`, or copy the stopped volume to a host directory and migrate that copy.
 The converter takes the same exclusive library lock as the backend, migrates
 audio metadata, artwork, and all stored jobs, and leaves MP3s, credentials,

@@ -1,6 +1,5 @@
 package dev.teggr.storybook.server;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -16,9 +15,7 @@ final class AppSettings {
     AppSettings(Environment env) {
         port = Integer.parseInt(value(env, "8080", "server.port", "PORT"));
         Path cwd = Path.of("").toAbsolutePath();
-        Path module = Files.isRegularFile(cwd.resolve("pom.xml")) && Files.isRegularFile(cwd.resolve("mvnw"))
-                ? cwd.resolve("backend") : cwd;
-        data = Path.of(value(env, module.resolve("data").toString(), "storybook.data", "STORYBOOK_DATA")).toAbsolutePath();
+        data = Path.of(value(env, cwd.resolve(".data").toString(), "storybook.data", "STORYBOOK_DATA")).toAbsolutePath();
         maxFileBytes = size(env, MediaTools.MAX_BYTES, "spring.servlet.multipart.max-file-size");
         maxRequestBytes = size(env, 251L * 1024 * 1024, "spring.servlet.multipart.max-request-size");
         if (maxFileBytes < MediaTools.MAX_BYTES || maxRequestBytes < 251L * 1024 * 1024)

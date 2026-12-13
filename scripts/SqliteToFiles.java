@@ -1,3 +1,4 @@
+//JAVA 25+
 //DEPS org.xerial:sqlite-jdbc:3.46.1.0
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.22.4
 //DEPS org.slf4j:slf4j-simple:2.0.17

@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 17+
+//JAVA 25+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.18.2
 
 import com.fasterxml.jackson.databind.JsonNode;

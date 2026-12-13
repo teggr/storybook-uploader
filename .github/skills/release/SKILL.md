@@ -22,9 +22,13 @@ Never deploy or `git push` without explicit confirmation in this request.
 
 ## 1. Preflight
 
+Run Maven with JDK 25 to match the compiler target, release workflow, and
+Docker build.
+
 ```powershell
 git status --porcelain                # must be empty
 git tag -l "v*"                       # the new v<version> must not exist yet
+.\mvnw.cmd --version                  # Java version must be 25
 .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate   # must end in -SNAPSHOT
 docker info --format '{{.OSType}}'    # must be "linux"
 ```

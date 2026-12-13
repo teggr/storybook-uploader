@@ -34,7 +34,7 @@ class ServerTest {
                 .withProperty("STORYBOOK_DATA", root.resolve("library").toString()));
         assertEquals(18081, settings.port);
         assertEquals(root.resolve("library").toAbsolutePath(), settings.data);
-        assertEquals(Path.of("backend", "data").toAbsolutePath(), new AppSettings(new MockEnvironment()).data);
+        assertEquals(Path.of(".data").toAbsolutePath(), new AppSettings(new MockEnvironment()).data);
     }
     @Test void requiresCsrfTokenForMutations() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
