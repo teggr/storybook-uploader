@@ -1,15 +1,19 @@
 package io.github.teggr.storybook.migrate;
 
+import io.github.teggr.storybook.StorybookProperties;
+
+import static io.github.teggr.storybook.migrate.TestJson.mapper;
+
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.tonie.internal.toniebox.TonieHandler;
 import io.github.teggr.storybook.tonie.internal.toniebox.beans.toniebox.*;
+import io.github.teggr.storybook.utils.problems.Problem;
 
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
@@ -17,7 +21,7 @@ import java.util.List;
 
 class TonieServiceTest {
     @Test void explainsUnexpectedTonieResponseWithoutExposingIt(@TempDir Path root) throws Exception {
-        Credentials credentials = new Credentials(root);
+        Credentials credentials = new Credentials(new StorybookProperties(root.toString()), mapper());
         credentials.save("user", "password");
         TonieService service = new TonieService() {
             @Override public TonieHandler newHandler() {

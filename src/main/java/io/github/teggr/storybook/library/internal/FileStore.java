@@ -1,12 +1,12 @@
 package io.github.teggr.storybook.library.internal;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.migrate.Json;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
@@ -20,11 +20,11 @@ public final class FileStore {
     record StoredJob(long order, Map<String, Object> job) {}
 
     private final Path audio, jobs;
+    private final ObjectMapper mapper;
 
-    FileStore(Path root) throws IOException {
+    FileStore(Path root, ObjectMapper mapper) throws IOException {
+        this.mapper = mapper;
         Path records = root.resolve("records");
-        if (!Files.exists(records) && Files.exists(root.resolve("library.db")))
-            throw new IOException("This library uses SQLite. Stop the backend and run scripts/SqliteToFiles.java before starting it.");
         audio = records.resolve("audio");
         jobs = records.resolve("jobs");
         try {
@@ -81,24 +81,25 @@ public final class FileStore {
         }
     }
 
-    private static <T> T read(Path path, Class<T> type) throws IOException {
+    private <T> T read(Path path, Class<T> type) throws IOException {
         try {
-            return Json.MAPPER.readerFor(type)
+            return mapper.readerFor(type)
                     .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
                           DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
-                          DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                          DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                          DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .readValue(path.toFile());
         }
-        catch (IOException e) { throw new Failure(e); }
+        catch (JacksonException e) { throw new Failure(e); }
     }
 
-    private static void write(Path path, Object value) throws IOException {
+    private void write(Path path, Object value) throws IOException {
         Path temp = null;
         try {
             temp = Files.createTempFile(path.getParent(), ".write-", ".tmp");
-            Json.MAPPER.writeValue(temp.toFile(), value);
+            mapper.writeValue(temp.toFile(), value);
             Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             if (temp != null) {
                 try { Files.deleteIfExists(temp); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             }

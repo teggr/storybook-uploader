@@ -166,9 +166,7 @@ Storybook service is running. The workflow deploys with deploy4j, then pushes
 the release tag and next-snapshot commit.
 
 The VPS must already have Docker, deploy4j's shared Traefik, and the required
-network access. If an existing VPS directory contains `library.db`, run the
-SQLite conversion described below before deploying this version. Restore the
-portable backup separately using the library import procedure; the workflow
+network access. Restore the portable backup separately using the library import procedure; the workflow
 does not transfer library data or Tonie credentials. If deployment or the final
 Git push fails, inspect the VPS, image and remote tags before retrying: an image
 or deployment may already exist even when the workflow failed. For rollback,
@@ -239,31 +237,6 @@ after a crash is preserved in the data directory's `recovery` folder and can be
 imported again. Startup reports a missing indexed MP3 instead of silently dropping
 it from the library.
 
-### Upgrading an existing SQLite library
-
-The backend no longer reads `library.db` directly. Before starting the new
-version, stop the old backend or container and back up the **entire** data
-directory, including SQLite's `-wal` and `-shm` files if present. Install
-[JBang](https://www.jbang.dev/) on the machine with the data directory, then run
-from the repository root, replacing the path with your actual data directory:
-
-```powershell
-jbang .\scripts\SqliteToFiles.java .\.data
-```
-
-For an existing installation whose data is still in `backend\data`, use that
-path instead of `.\.data` and set `STORYBOOK_DATA` to the same directory when
-starting the new application. For Docker, run the command on the host against
-the directory mounted at
-`/data`, or copy the stopped volume to a host directory and migrate that copy.
-The converter takes the same exclusive library lock as the backend, migrates
-audio metadata, artwork, and all stored jobs, and leaves MP3s, credentials,
-and the original database untouched. It refuses to overwrite an existing
-`records` directory. Start the new backend only after conversion succeeds.
-Keep the backup: do not run the old backend against the migrated directory,
-because subsequent changes to the SQLite database would not be reflected in
-the new file records.
-
 The service uses Spring Security CSRF protection in addition to form login.
 Its VPS endpoint is reachable through HTTPS and requires the
 application login. It does not expose backend development/MCP management
@@ -331,15 +304,13 @@ The original JBang CLI has been replaced by this application.
 
 ## Migrating an existing installation
 
-For an installation that still uses SQLite, follow
-[Upgrading an existing SQLite library](#upgrading-an-existing-sqlite-library)
-before starting this version. Keep the previous artifact/image and a stopped
-backup of the entire data directory, including SQLite WAL files and credentials.
-First migrate a copy and point the new backend at it using `STORYBOOK_DATA`.
+Keep the previous artifact/image and a stopped backup of the entire data
+directory, including credentials. Point the new backend at the file-store data
+directory using `STORYBOOK_DATA`. Other metadata formats are not imported.
 Never run two backends against the same directory.
 
 For rollback, stop the new backend and restore the pre-migration backup before
-starting the previous artifact/image. Changes made after migration will not be
+starting the previous artifact/image. Changes made after the update will not be
 present in that backup. An unfinished job is marked interrupted on restart;
 remote uploads are never retried automatically. Check Tonie chapters before
 retrying an uncertain upload.

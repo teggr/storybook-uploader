@@ -3,7 +3,7 @@ package io.github.teggr.storybook.web;
 import com.fasterxml.jackson.core.JsonProcessingException;
 
 import io.github.teggr.storybook.library.internal.FileStore;
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.utils.problems.Problem;
 
 import java.io.IOException;
 import java.util.Map;
@@ -26,7 +26,7 @@ public class Errors {
     private static final Logger LOG = LoggerFactory.getLogger(Errors.class);
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<String> response(Exception error) {
+    public ResponseEntity<Object> response(Exception error) {
         if (error instanceof Problem problem) return problem(problem);
         if (error instanceof MethodArgumentNotValidException validation)
             return Responses.json(400, Map.of("error", Objects.requireNonNull(validation.getBindingResult().getFieldError()).getDefaultMessage()));
@@ -44,7 +44,7 @@ public class Errors {
             return Responses.json(405, Map.of("error", "Method not allowed."));
         if (error instanceof IllegalArgumentException)
             return Responses.json(400, Map.of("error", "Malformed request."));
-        if (error instanceof JsonProcessingException) {
+        if (error instanceof JsonProcessingException || error instanceof tools.jackson.core.JacksonException) {
             LOG.error("Request failed: unexpected JSON from a backend service.");
             return Responses.json(502, Map.of("error", "A backend service returned an unexpected response."));
         }
@@ -55,7 +55,7 @@ public class Errors {
         return Responses.json(502, Map.of("error", message));
     }
 
-    public ResponseEntity<String> problem(Problem error) {
+    public ResponseEntity<Object> problem(Problem error) {
         return Responses.json(error.status, Map.of("error", error.getMessage()));
     }
 }

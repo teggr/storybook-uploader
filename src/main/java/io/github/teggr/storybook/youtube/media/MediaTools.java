@@ -1,8 +1,8 @@
 package io.github.teggr.storybook.youtube.media;
 
-import io.github.teggr.storybook.migrate.Json;
-import io.github.teggr.storybook.migrate.Problem;
-import io.github.teggr.storybook.migrate.ApiContracts.PreviewView;
+import io.github.teggr.storybook.utils.Values;
+import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.youtube.PreviewView;
 
 import java.io.*;
 import java.net.URI;
@@ -17,11 +17,18 @@ import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
+import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
 public class MediaTools {
     public static final long MAX_BYTES = 250L * 1024 * 1024;
     private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final Set<Process> ACTIVE = ConcurrentHashMap.newKeySet();
+    private static final Map<Thread, Process> BY_THREAD = new ConcurrentHashMap<>();
     private final String downloader, ffmpeg, ffprobe;
+    private final ObjectMapper mapper;
     private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "media-timeout"); t.setDaemon(true); return t;
     });
@@ -33,7 +40,8 @@ public class MediaTools {
     }
  public    interface Progress { void update(String stage, int percent); }
 
-   public  MediaTools() {
+   public  MediaTools(ObjectMapper mapper) {
+        this.mapper = mapper;
         downloader = env("YT_DLP", "yt-dlp");
         ffmpeg = env("FFMPEG", "ffmpeg");
         ffprobe = env("FFPROBE", "ffprobe");
@@ -99,14 +107,14 @@ public class MediaTools {
         String canonical = "https://www.youtube.com/watch?v=" + id;
         String output = run(List.of(downloader, "--no-playlist", "--skip-download", "--dump-single-json",
                 "--no-warnings", "--encoding", "utf-8", "--", canonical), Duration.ofMinutes(2), line -> {});
-        Map<String, Object> info = Json.object(output.strip());
+        Map<String, Object> info = mapper.readValue(output.strip(), new TypeReference<Map<String, Object>>() {});
         if (Boolean.TRUE.equals(info.get("is_live"))) throw new Problem(400, "Live streams are not supported.");
         Object duration = info.get("duration");
         if (!(duration instanceof Number n) || !Double.isFinite(n.doubleValue()) || n.doubleValue() <= 0)
             throw new Problem(400, "The video has no known finite duration.");
-        String title = Json.text(info, "title");
+        String title = Values.text(info, "title");
         if (title.isBlank()) throw new IOException("YouTube returned no video title.");
-        return new Preview(id, canonical, title, Json.text(info, "uploader"), n.doubleValue());
+        return new Preview(id, canonical, title, Values.text(info, "uploader"), n.doubleValue());
     }
     public Path download(Preview preview, Path staging, Progress progress) throws Exception {
         progress.update("DOWNLOADING", -1);
@@ -143,7 +151,7 @@ public class MediaTools {
    public  double probe(Path file) throws Exception {
         if (!Files.isRegularFile(file) || Files.size(file) == 0 || Files.size(file) > MAX_BYTES)
             throw new Problem(400, "Audio must be a non-empty MP3 no larger than 250 MiB.");
-        var info = Json.MAPPER.readTree(run(List.of(ffprobe, "-v", "error", "-show_entries",
+        var info = mapper.readTree(run(List.of(ffprobe, "-v", "error", "-show_entries",
                 "format=duration,format_name:stream=codec_name,codec_type", "-of", "json", file.toString()),
                 Duration.ofSeconds(30), line -> {}));
         if (!"mp3".equals(info.path("format").path("format_name").asText()))
@@ -162,11 +170,14 @@ public class MediaTools {
         return duration;
     }
     public static String run(List<String> command, Duration timeout, Consumer<String> progress) throws Exception {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Media operation interrupted");
         Process process;
         try { process = new ProcessBuilder(command).redirectErrorStream(true).start(); }
         catch (IOException e) { throw new IOException("Could not run " + Path.of(command.get(0)).getFileName()
                 + ". Install it or configure its executable path.", e); }
         ACTIVE.add(process);
+        BY_THREAD.put(Thread.currentThread(), process);
+        if (Thread.currentThread().isInterrupted()) terminate(process);
         var expired = new java.util.concurrent.atomic.AtomicBoolean();
         var alarm = WATCHDOG.schedule(() -> { expired.set(true); terminate(process); },
                 timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -187,9 +198,13 @@ public class MediaTools {
                 throw new IOException(Path.of(command.get(0)).getFileName() + " failed (" + code + "): " + tail);
             }
             return output.toString();
-        } finally { alarm.cancel(false); if (process.isAlive()) terminate(process); ACTIVE.remove(process); }
+        } finally { alarm.cancel(false); if (process.isAlive()) terminate(process); ACTIVE.remove(process); BY_THREAD.remove(Thread.currentThread(), process); }
     }
    public  static void stopAll() { for (Process p : ACTIVE) terminate(p); }
+    public static void stopFor(Thread thread) {
+        Process process = BY_THREAD.get(thread);
+        if (process != null) terminate(process);
+    }
     private static void terminate(Process p) {
         p.descendants().forEach(ProcessHandle::destroyForcibly);
         p.destroyForcibly();

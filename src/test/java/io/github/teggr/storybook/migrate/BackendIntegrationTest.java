@@ -1,5 +1,9 @@
 package io.github.teggr.storybook.migrate;
 
+import io.github.teggr.storybook.StorybookProperties;
+
+import static io.github.teggr.storybook.migrate.TestJson.mapper;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -13,11 +17,13 @@ import org.springframework.test.context.TestContext;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.security.test.context.support.WithMockUser;
 
-import io.github.teggr.storybook.jobs.internal.JobsService;
+import io.github.teggr.storybook.jobs.JobRequest;
+import io.github.teggr.storybook.jobs.Jobs;
 import io.github.teggr.storybook.library.internal.LibraryService;
-import io.github.teggr.storybook.migrate.Json;
-import io.github.teggr.storybook.migrate.ApiContracts.JobRequest;
+import static io.github.teggr.storybook.migrate.TestJson.object;
+import static io.github.teggr.storybook.migrate.TestJson.text;
 import io.github.teggr.storybook.youtube.media.MediaTools;
+import io.github.teggr.storybook.youtube.AudioJobs;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -42,7 +48,8 @@ class BackendIntegrationTest {
     private static final Path root = createTempDirectory();
     @Autowired MockMvc mvc;
     @Autowired LibraryService library;
-    @Autowired JobsService jobs;
+    @Autowired Jobs jobs;
+    @Autowired AudioJobs audioJobs;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -53,7 +60,7 @@ class BackendIntegrationTest {
         @Override public int getOrder() { return 1000; }
         @Override public void afterTestClass(TestContext context) throws Exception {
             try {
-                try (LibraryService reopened = new LibraryService(root.resolve("data"))) {
+                try (LibraryService reopened = new LibraryService(new StorybookProperties(root.resolve("data").toString()), mapper())) {
                     assertNotNull(reopened.list(""));
                 }
             } finally {
@@ -91,7 +98,7 @@ class BackendIntegrationTest {
         MockHttpServletResponse health = mvc.perform(get("/actuator/health").header("Host", "localhost:8080"))
                 .andReturn().getResponse();
         assertEquals(200, health.getStatus());
-        assertEquals("UP", Json.object(health.getContentAsString()).get("status"));
+        assertEquals("UP", object(health.getContentAsString()).get("status"));
         assertEquals(200, mvc.perform(get("/actuator/health").header("Host", "another.example"))
                 .andReturn().getResponse().getStatus());
     }
@@ -108,8 +115,8 @@ class BackendIntegrationTest {
     void springControllersKeepJsonAndErrorContracts() throws Exception {
         MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(200, config.getStatus());
-        var configBody = Json.object(config.getContentAsString());
-        String token = Json.text(configBody, "token");
+        var configBody = object(config.getContentAsString());
+        String token = text(configBody, "token");
         assertFalse(token.isBlank());
         assertEquals(MediaTools.MAX_BYTES, ((Number) configBody.get("maxImportBytes")).longValue());
         assertTrue(configBody.get("credentialsConfigured") instanceof Boolean);
@@ -119,16 +126,16 @@ class BackendIntegrationTest {
                 .content("{\"username\":\"person\",\"password\":\"secret\",\"unknown\":\"ignored\"}")).andReturn().getResponse();
         assertEquals(200, saved.getStatus());
         assertFalse(saved.getContentAsString().contains("secret"));
-        assertEquals(Boolean.TRUE, Json.object(saved.getContentAsString()).get("configured"));
+        assertEquals(Boolean.TRUE, object(saved.getContentAsString()).get("configured"));
 
         MockHttpServletResponse malformed = mvc.perform(post("/api/credentials").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{"))
                 .andReturn().getResponse();
         assertEquals(400, malformed.getStatus());
-        assertEquals("Malformed JSON request.", Json.object(malformed.getContentAsString()).get("error"));
+        assertEquals("Malformed JSON request.", object(malformed.getContentAsString()).get("error"));
         MockHttpServletResponse missing = mvc.perform(get("/api/missing").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(404, missing.getStatus());
-        assertEquals("Not found.", Json.object(missing.getContentAsString()).get("error"));
+        assertEquals("Not found.", object(missing.getContentAsString()).get("error"));
 
         var item = library.publish(Files.writeString(library.staging.resolve("integration.mp3"), "audio"),
                 "Integration story", 12, "import");
@@ -152,23 +159,23 @@ class BackendIntegrationTest {
     @Test
     void typedPreviewBindingKeepsRequestGuardsAndJsonErrors() throws Exception {
         MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        String token = Json.text(Json.object(config.getContentAsString()), "token");
+        String token = text(object(config.getContentAsString()), "token");
         MockHttpServletResponse invalidType = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{\"url\":123}"))
                 .andReturn().getResponse();
         assertEquals(400, invalidType.getStatus());
-        assertFalse(Json.text(Json.object(invalidType.getContentAsString()), "error").isBlank());
+        assertFalse(text(object(invalidType.getContentAsString()), "error").isBlank());
         MockHttpServletResponse blank = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{\"url\":\"  \"}"))
                 .andReturn().getResponse();
         assertEquals(400, blank.getStatus());
         assertEquals("Enter a YouTube video link (watch, shorts or youtu.be), not a playlist.",
-                Json.object(blank.getContentAsString()).get("error"));
+                object(blank.getContentAsString()).get("error"));
         MockHttpServletResponse malformed = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{"))
                 .andReturn().getResponse();
         assertEquals(400, malformed.getStatus());
-        assertEquals("Malformed JSON request.", Json.object(malformed.getContentAsString()).get("error"));
+        assertEquals("Malformed JSON request.", object(malformed.getContentAsString()).get("error"));
         MockHttpServletResponse wrongType = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("text/plain").content("{}"))
                 .andReturn().getResponse();
@@ -182,23 +189,23 @@ class BackendIntegrationTest {
     @Test
     void typedMutationBodiesRetainValidationErrors() throws Exception {
         MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        String token = Json.text(Json.object(config.getContentAsString()), "token");
+        String token = text(object(config.getContentAsString()), "token");
         MockHttpServletResponse credentials = mvc.perform(post("/api/credentials").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json")
                 .content("{\"username\":\" \",\"password\":\"secret\"}")).andReturn().getResponse();
         assertEquals(400, credentials.getStatus());
         assertEquals("Enter a valid Tonie account username and password.",
-                Json.object(credentials.getContentAsString()).get("error"));
+                object(credentials.getContentAsString()).get("error"));
         MockHttpServletResponse position = mvc.perform(post("/api/tonies/delete-chapter").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json")
                 .content("{\"tonie\":\"test\",\"revision\":\"r\"}")).andReturn().getResponse();
         assertEquals(400, position.getStatus());
-        assertEquals("position must be a whole number.", Json.object(position.getContentAsString()).get("error"));
+        assertEquals("position must be a whole number.", object(position.getContentAsString()).get("error"));
         MockHttpServletResponse fractional = mvc.perform(post("/api/jobs").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json")
                 .content("{\"position\":1.5}")).andReturn().getResponse();
         assertEquals(400, fractional.getStatus());
-        assertFalse(Json.text(Json.object(fractional.getContentAsString()), "error").isBlank());
+        assertFalse(text(object(fractional.getContentAsString()), "error").isBlank());
     }
 
     @Test
@@ -209,7 +216,7 @@ class BackendIntegrationTest {
                 java.time.Duration.ofSeconds(20), line -> {});
         var jpeg = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", jpeg);
-        String token = Json.text(Json.object(mvc.perform(get("/api/config").header("Host", "localhost:8080"))
+        String token = text(object(mvc.perform(get("/api/config").header("Host", "localhost:8080"))
                 .andReturn().getResponse().getContentAsString()), "token");
         String id = java.util.UUID.randomUUID().toString();
         var audio = new org.springframework.mock.web.MockMultipartFile("file", "audio.mp3", "audio/mpeg", Files.readAllBytes(mp3));
@@ -223,7 +230,7 @@ class BackendIntegrationTest {
                 .andReturn().getResponse().getStatus());
         MockHttpServletResponse created = mvc.perform(request.with(csrf().asHeader())).andReturn().getResponse();
         assertEquals(201, created.getStatus(), created.getContentAsString());
-        var view = Json.object(created.getContentAsString());
+        var view = object(created.getContentAsString());
         assertEquals(id, view.get("id"));
         assertEquals("2020-05-01T10:00:00Z", view.get("created"));
         assertEquals("https://youtu.be/abc", view.get("source"));
@@ -236,7 +243,7 @@ class BackendIntegrationTest {
                 .with(csrf().asHeader()).param("id", id).param("title", "Again").param("created", "2021-01-01T00:00:00Z"))
                 .andReturn().getResponse();
         assertEquals(409, duplicate.getStatus());
-        assertTrue(Json.text(Json.object(duplicate.getContentAsString()), "error").contains("already in the library"));
+        assertTrue(text(object(duplicate.getContentAsString()), "error").contains("already in the library"));
         assertEquals("Restored story", library.get(id).title());
 
         assertEquals(400, mvc.perform(multipart("/api/library/restore").header("Host", "localhost:8080")
@@ -257,23 +264,23 @@ class BackendIntegrationTest {
         var item = library.publish(Files.writeString(library.staging.resolve("busy.mp3"), "audio"),
                 "Busy story", 12, "import");
         MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        String token = Json.text(Json.object(config.getContentAsString()), "token");
+        String token = text(object(config.getContentAsString()), "token");
         synchronized (jobs) {
             // Hold the library until its test item is deleted so the worker never reaches Tonie.
             synchronized (library) {
-                jobs.start(new JobRequest(null, item.id(), "upload", "Busy story", "test", "revision", 0));
+                jobs.start(audioJobs.create(new JobRequest(null, item.id(), "upload", "Busy story", "test", "revision", 0)));
                 try {
                     MockHttpServletResponse busy = mvc.perform(post("/api/jobs").header("Host", "localhost:8080")
                             .with(csrf().asHeader()).contentType("application/json")
                             .content("{\"mode\":123}")).andReturn().getResponse();
                     assertEquals(409, busy.getStatus());
                     assertEquals("Another audio job is active. Wait for it to finish.",
-                            Json.object(busy.getContentAsString()).get("error"));
+                            object(busy.getContentAsString()).get("error"));
                     MockHttpServletResponse malformed = mvc.perform(post("/api/jobs").header("Host", "localhost:8080")
                             .with(csrf().asHeader()).contentType("application/json").content("{"))
                             .andReturn().getResponse();
                     assertEquals(400, malformed.getStatus());
-                    assertEquals("Malformed JSON request.", Json.object(malformed.getContentAsString()).get("error"));
+                    assertEquals("Malformed JSON request.", object(malformed.getContentAsString()).get("error"));
                 } finally {
                     library.delete(item.id());
                 }

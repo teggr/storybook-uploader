@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
@@ -17,9 +18,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 
-import io.github.teggr.storybook.migrate.AppSettings;
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Services;
+import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.web.ConfigController;
 import io.github.teggr.storybook.web.Errors;
@@ -61,7 +60,10 @@ final class FixtureServer implements AutoCloseable {
         this.tonies = tonies;
         properties = new HashMap<>(Map.of("storybook.data", data.toAbsolutePath().toString(),
                 "server.port", port,
-                "server.address", "127.0.0.1", "spring.main.banner-mode", "off"));
+                "server.address", "127.0.0.1", "spring.main.banner-mode", "off",
+                "spring.servlet.multipart.max-file-size", "250MB",
+                "spring.servlet.multipart.max-request-size", "251MB",
+                "j2html.base-packages", "io.github.teggr.storybook"));
         properties.putAll(overrides);
         var mock = new AnnotationConfigWebApplicationContext();
         mock.setServletContext(new MockServletContext());
@@ -91,7 +93,8 @@ final class FixtureServer implements AutoCloseable {
     void start() {
         context.close();
         var app = new SpringApplication(FixtureConfiguration.class);
-        app.setDefaultProperties(properties);
+        app.addInitializers(appContext -> appContext.getEnvironment().getPropertySources()
+                .addFirst(new MapPropertySource("fixture", properties)));
         app.addInitializers(this::supply);
         context = app.run();
         tonies.setCredentials(context.getBean(Credentials.class));
@@ -128,7 +131,9 @@ final class FixtureServer implements AutoCloseable {
 
     @TestConfiguration
     @EnableAutoConfiguration
-    @Import({Services.class, AppSettings.class, RequestBodies.class,
+    @ComponentScan(basePackages = {"io.github.teggr.storybook.jobs",
+            "io.github.teggr.storybook.library", "io.github.teggr.storybook.youtube"})
+    @Import({RequestBodies.class,
             SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
             StoryController.class, StoryPageComponent.class, StoryJobsComponent.class,

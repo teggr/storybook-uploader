@@ -15,12 +15,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import jakarta.servlet.http.HttpServletRequest;
-import io.github.teggr.storybook.jobs.internal.JobsService;
+import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.library.Audio;
+import io.github.teggr.storybook.library.AudioView;
 import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.library.internal.LibraryImports;
-import io.github.teggr.storybook.migrate.Problem;
-import io.github.teggr.storybook.migrate.ApiContracts.AudioList;
-import io.github.teggr.storybook.migrate.ApiContracts.AudioView;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.io.EOFException;
@@ -35,10 +35,10 @@ public class LibraryController {
     private static final long MAX_ARTWORK_BYTES = 2_000_000;
     private final LibraryService library;
     private final MediaTools media;
-    private final JobsService jobs;
+    private final Jobs jobs;
     private final LibraryImports imports;
 
-    public LibraryController(LibraryService library, MediaTools media, JobsService jobs, LibraryImports imports) {
+    public LibraryController(LibraryService library, MediaTools media, Jobs jobs, LibraryImports imports) {
         this.library = library;
         this.media = media;
         this.jobs = jobs;
@@ -49,7 +49,7 @@ public class LibraryController {
     public AudioList list(@RequestParam(value = "q", required = false) String query,
                           @RequestParam(value = "sort", required = false) String sort) throws Exception {
         return new AudioList(library.list(Objects.toString(query, ""),
-                Objects.toString(sort, "recent")).stream().map(LibraryService.Audio::view).toList());
+                Objects.toString(sort, "recent")).stream().map(Audio::view).toList());
     }
 
     @PostMapping("/api/library")
@@ -93,7 +93,7 @@ public class LibraryController {
     }
 
     @DeleteMapping("/api/library/{*id}")
-    public ResponseEntity<String> delete(@PathVariable("id") String id) throws Exception {
+    public ResponseEntity<Object> delete(@PathVariable("id") String id) throws Exception {
         id = pathId(id);
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before deleting audio.");
@@ -111,7 +111,7 @@ public class LibraryController {
     @GetMapping({"/api/audio/{*id}", "/stories/media/audio/{*id}"})
     public ResponseEntity<StreamingResponseBody> audio(HttpServletRequest request, @PathVariable("id") String id) throws Exception {
         id = pathId(id);
-        LibraryService.Audio item = library.get(id);
+        Audio item = library.get(id);
         Path file = library.file(id);
         long length = item.bytes(), start = 0, end = length - 1;
         String range = request.getHeader("Range");

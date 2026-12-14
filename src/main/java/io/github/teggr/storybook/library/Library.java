@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
-interface Library {
+public interface Library {
 
     List<Audio> list(String search) throws IOException;
 

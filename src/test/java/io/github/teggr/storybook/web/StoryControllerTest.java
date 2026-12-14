@@ -23,9 +23,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.test.web.servlet.MockMvc;
 
-import io.github.teggr.storybook.jobs.internal.JobsService;
+import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.internal.LibraryService;
-import io.github.teggr.storybook.migrate.Credentials;
+import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
@@ -49,7 +50,7 @@ class StoryControllerTest {
     @Autowired MockMvc mvc;
     @Autowired Credentials credentials;
     @Autowired LibraryService library;
-    @Autowired JobsService jobs;
+    @Autowired Jobs jobs;
     @MockitoBean TonieService tonies;
     @MockitoBean MediaTools media;
 
@@ -101,7 +102,7 @@ class StoryControllerTest {
         assertEquals(200, review.getStatus(), review.getContentAsString());
         assertTrue(review.getContentAsString().contains("Upload saved MP3"));
         assertTrue(review.getContentAsString().contains("At the end (append)"));
-        LibraryService.Audio other = library.publish(Files.writeString(library.staging.resolve("second.mp3"), "audio"),
+        Audio other = library.publish(Files.writeString(library.staging.resolve("second.mp3"), "audio"),
                 "Another story", 30, "import");
         assertEquals(302, mvc.perform(post("/stories/select-audio").param("flow", flow).param("audio", other.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
@@ -117,7 +118,7 @@ class StoryControllerTest {
         MockMultipartFile file = new MockMultipartFile("file", "Imported.mp3", "audio/mpeg", new byte[] {1, 2, 3});
         assertEquals(302, mvc.perform(multipart("/stories/import").file(file).param("flow", flow)
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        LibraryService.Audio imported = library.list("Imported").get(0);
+        Audio imported = library.list("Imported").get(0);
         assertEquals(302, mvc.perform(post("/stories/delete-audio").param("flow", flow).param("audio", imported.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
         assertTrue(library.list("Imported").isEmpty());
@@ -180,7 +181,7 @@ class StoryControllerTest {
     void slowPreviewCannotReplaceANewerLibrarySelection() throws Exception {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
-        LibraryService.Audio item = library.publish(Files.writeString(library.staging.resolve("race.mp3"), "audio"),
+        Audio item = library.publish(Files.writeString(library.staging.resolve("race.mp3"), "audio"),
                 "Race selection", 30, "import");
         var started = new java.util.concurrent.CountDownLatch(1);
         var finish = new java.util.concurrent.CountDownLatch(1);

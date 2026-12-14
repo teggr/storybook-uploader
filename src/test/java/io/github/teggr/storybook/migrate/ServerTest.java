@@ -1,14 +1,25 @@
 package io.github.teggr.storybook.migrate;
 
-import static org.junit.jupiter.api.Assertions.*;
-import org.springframework.mock.env.MockEnvironment;
+import static io.github.teggr.storybook.migrate.TestJson.mapper;
 
+import static org.junit.jupiter.api.Assertions.*;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.servlet.autoconfigure.MultipartProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+import jakarta.servlet.MultipartConfigElement;
+
+import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.library.internal.LibraryService;
-import io.github.teggr.storybook.migrate.AppSettings;
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Json;
-import io.github.teggr.storybook.migrate.Problem;
+import static io.github.teggr.storybook.migrate.TestJson.object;
+import static io.github.teggr.storybook.migrate.TestJson.text;
+
+import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.net.ServerSocket;
@@ -28,32 +39,81 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ServerTest {
     @TempDir Path root;
-    @Test void defaultsUploadLimitsAndRejectsIncompatibleOverrides() throws Exception {
-        assertEquals(251L * 1024 * 1024, new AppSettings(new MockEnvironment()).maxRequestBytes);
-        assertEquals(300L * 1024 * 1024, new AppSettings(new MockEnvironment()
-                .withProperty("spring.servlet.multipart.max-request-size", "300MB")).maxRequestBytes);
-        assertThrows(IllegalArgumentException.class,
-                () -> new AppSettings(new MockEnvironment().withProperty("spring.servlet.multipart.max-request-size", "64MB")));
-        assertThrows(IllegalArgumentException.class,
-                () -> new AppSettings(new MockEnvironment().withProperty("spring.servlet.multipart.max-file-size", "64MB")));
+    private final ApplicationContextRunner configuration = new ApplicationContextRunner()
+            .withUserConfiguration(SettingsTestConfiguration.class);
+
+    @Configuration(proxyBeanMethods = false)
+    @PropertySource("classpath:application.properties")
+    @EnableConfigurationProperties({MultipartProperties.class, ServerProperties.class, StorybookProperties.class})
+    static class SettingsTestConfiguration {}
+
+    @Test void defaultsUploadLimitsAndRejectsIncompatibleOverrides() {
+        configuration.run(context -> {
+            var multipart = context.getBean(MultipartConfigElement.class);
+            assertEquals(250L * 1024 * 1024, multipart.getMaxFileSize());
+            assertEquals(251L * 1024 * 1024, multipart.getMaxRequestSize());
+            assertEquals(0, multipart.getFileSizeThreshold());
+        });
+        configuration.withPropertyValues("spring.servlet.multipart.max-request-size=300MB")
+                .run(context -> assertEquals(300L * 1024 * 1024,
+                        context.getBean(MultipartConfigElement.class).getMaxRequestSize()));
+        for (String property : List.of("spring.servlet.multipart.max-request-size=64MB",
+                "spring.servlet.multipart.max-file-size=64MB")) {
+            configuration.withPropertyValues(property).run(context -> {
+                var failure = context.getStartupFailure();
+                assertNotNull(failure);
+                assertTrue(failure.getMessage().contains("Multipart limits must allow"));
+            });
+        }
     }
-    @Test void springConfigurationOverridesPortAliasWithoutChangingDefaultStorage() throws Exception {
-        var settings = new AppSettings(new MockEnvironment().withProperty("PORT", "18080")
-                .withProperty("server.port", "18081")
-                .withProperty("STORYBOOK_DATA", root.resolve("library").toString()));
-        assertEquals(18081, settings.port);
-        assertEquals(root.resolve("library").toAbsolutePath(), settings.data);
-        assertEquals(Path.of(".data").toAbsolutePath(), new AppSettings(new MockEnvironment()).data);
+    @Test void springConfigurationOverridesPortAliasWithoutChangingDefaultStorage() {
+        configuration.run(context -> {
+            assertEquals(8080, context.getBean(ServerProperties.class).getPort());
+            assertEquals(Path.of(".data").toAbsolutePath(), context.getBean(StorybookProperties.class).dataDirectory());
+        });
+        configuration.withPropertyValues("PORT=18080", "STORYBOOK_DATA=" + root.resolve("library"))
+                .run(context -> {
+                    assertEquals(18080, context.getBean(ServerProperties.class).getPort());
+                    assertEquals(root.resolve("library").toAbsolutePath(), context.getBean(StorybookProperties.class).dataDirectory());
+                });
+        configuration.withPropertyValues("PORT=18080", "server.port=18081",
+                "STORYBOOK_DATA=" + root.resolve("other"), "storybook.data=" + root.resolve("library"))
+                .run(context -> {
+                    assertEquals(18081, context.getBean(ServerProperties.class).getPort());
+                    assertEquals(root.resolve("library").toAbsolutePath(), context.getBean(StorybookProperties.class).dataDirectory());
+                });
+        configuration.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
+                new SystemEnvironmentPropertySource("testEnvironment", Map.of(
+                        "PORT", "18080", "SERVER_PORT", "18081",
+                        "STORYBOOK_DATA", root.resolve("library").toString()))))
+                .run(context -> {
+                    assertEquals(18081, context.getBean(ServerProperties.class).getPort());
+                    assertEquals(root.resolve("library").toAbsolutePath(), context.getBean(StorybookProperties.class).dataDirectory());
+                });
+    }
+    @Test void storybookPropertiesBindWithNoStandalonePathBean() {
+        new ApplicationContextRunner().run(context -> {
+            assertEquals(Path.of(".data").toAbsolutePath(), context.getBean(StorybookProperties.class).dataDirectory());
+            assertTrue(context.getBeansOfType(Path.class).isEmpty());
+        });
+        new ApplicationContextRunner()
+                .withPropertyValues("storybook.data=relative-library")
+                .run(context -> assertEquals(Path.of("relative-library").toAbsolutePath(),
+                        context.getBean(StorybookProperties.class).dataDirectory()));
+        new ApplicationContextRunner()
+                .withPropertyValues("storybook.data=")
+                .run(context -> assertEquals(Path.of("").toAbsolutePath(),
+                        context.getBean(StorybookProperties.class).dataDirectory()));
     }
     @Test void requiresCsrfTokenForMutations() throws Exception {
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             assertEquals(200, server.handle(request("GET", "/api/config", Map.of("Host", "another.example"))).getStatus());
             assertEquals(403, server.handle(request("POST", "/api/jobs", Map.of("Host", "localhost:8080"))).getStatus());
             assertEquals(302, server.handle(request("GET", "/", Map.of("Host", "localhost:8080",
                     "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"))).getStatus());
             var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
             assertEquals(200, config.getStatus());
-            String token = Json.text(Json.object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             var saved = server.handle(FixtureServer.Request.of("POST", "/api/credentials", headers,
                     "{\"username\":\"person\",\"password\":\"secret\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -61,7 +121,7 @@ class ServerTest {
             assertFalse(new String(saved.getBody(), java.nio.charset.StandardCharsets.UTF_8).contains("secret"));
             config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
             String configBody = new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(Boolean.TRUE, Json.object(configBody).get("credentialsConfigured"));
+            assertEquals(Boolean.TRUE, object(configBody).get("credentialsConfigured"));
             assertFalse(configBody.contains("secret"));
             var invalid = server.handle(request("POST", "/api/jobs",
                     Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json")));
@@ -70,14 +130,10 @@ class ServerTest {
             assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "localhost:8080"))).getStatus());
         }
     }
-    @Test void bindAddressIsLeftToSpringBoot() {
-        assertDoesNotThrow(() -> new AppSettings(new MockEnvironment()
-                .withProperty("server.address", "192.168.1.10")));
-    }
     @Test void forwardedHttpsControlsSessionAndRememberMeCookieSecurity() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(), new TonieService())) {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(mapper()), new TonieService())) {
             server.start();
             URI loginUri = URI.create("http://127.0.0.1:" + port + "/login");
             HttpClient client = HttpClient.newHttpClient();
@@ -114,7 +170,7 @@ class ServerTest {
     @Test void ignoresForwardedHttpsFromUntrustedPeer() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(),
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(mapper()),
                 new TonieService(), Map.of("server.tomcat.remoteip.internal-proxies", "10\\.1\\.2\\.3"))) {
             server.start();
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/login"))
@@ -128,13 +184,13 @@ class ServerTest {
     }
     @Test void streamsRangeBytesAndSupportsHeadOverHttp() throws Exception {
         String id;
-        try (LibraryService library = new LibraryService(root)) {
+        try (LibraryService library = new LibraryService(new StorybookProperties(root.toString()), mapper())) {
             id = library.publish(Files.writeString(library.staging.resolve("audio.mp3"), "abcdef"),
                     "Story", 1, "import").id();
         }
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(), new TonieService())) {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(mapper()), new TonieService())) {
             server.start();
             HttpClient client = authenticatedClient(port);
             URI audio = URI.create("http://127.0.0.1:" + port + "/api/audio/" + id);
@@ -190,8 +246,8 @@ class ServerTest {
                         "used", 30, "slots", 99, "revision", "test", "chapters", List.of()));
             }
         };
-        try (FixtureServer server = new FixtureServer(root, root.resolve("missing-web"), port, new MediaTools(), tonies)) {
-            new Credentials(root).save("fixture@example.com", "fixture-password");
+        try (FixtureServer server = new FixtureServer(root, root.resolve("missing-web"), port, new MediaTools(mapper()), tonies)) {
+            new Credentials(new StorybookProperties(root.toString()), mapper()).save("fixture@example.com", "fixture-password");
             server.start();
             HttpClient client = authenticatedClient(port);
             URI base = URI.create("http://127.0.0.1:" + port);
@@ -214,7 +270,7 @@ class ServerTest {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         Path data = root.resolve("library");
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public  double probe(Path file) { return 1; }
         };
         try (FixtureServer server = new FixtureServer(data, root.resolve("missing-web"), port, media, new TonieService())) {
@@ -223,7 +279,7 @@ class ServerTest {
             HttpClient client = authenticatedClient(port);
             var config = client.send(HttpRequest.newBuilder(base.resolve("/api/config")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
-            String token = Json.text(Json.object(config.body()), "token");
+            String token = text(object(config.body()), "token");
             Path file = root.resolve("limit.mp3");
             String boundary = "storybook-boundary";
             String prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Limit.mp3\"\r\n"
@@ -240,8 +296,8 @@ class ServerTest {
                 var result = client.send(upload, HttpResponse.BodyHandlers.ofString());
                 assertEquals(size == MediaTools.MAX_BYTES ? 201 : 413, result.statusCode(), result.body());
                 if (size == MediaTools.MAX_BYTES)
-                    assertEquals(size, ((Number) Json.object(result.body()).get("bytes")).longValue());
-                else assertEquals("MP3 files must be at most 250 MiB.", Json.object(result.body()).get("error"));
+                    assertEquals(size, ((Number) object(result.body()).get("bytes")).longValue());
+                else assertEquals("MP3 files must be at most 250 MiB.", object(result.body()).get("error"));
             }
             byte[] oversized = ("{\"url\":\"" + "x".repeat(16_384) + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
             var chunked = HttpRequest.newBuilder(base.resolve("/api/preview")).header("X-CSRF-TOKEN", token)
@@ -249,13 +305,13 @@ class ServerTest {
                     .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(oversized))).build();
             var result = client.send(chunked, HttpResponse.BodyHandlers.ofString());
             assertEquals(413, result.statusCode());
-            assertEquals("Request is too large.", Json.object(result.body()).get("error"));
+            assertEquals("Request is too large.", object(result.body()).get("error"));
             try (var entries = Files.list(data.resolve("staging"))) { assertEquals(0, entries.count()); }
         }
-        try (LibraryService reopened = new LibraryService(data)) { assertEquals(1, reopened.list("").size()); }
+        try (LibraryService reopened = new LibraryService(new StorybookProperties(data.toString()), mapper())) { assertEquals(1, reopened.list("").size()); }
     }
     @Test void bindsTypedPreviewRequest() throws Exception {
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) {
                 assertEquals("https://youtu.be/abcdefghijk", url);
                 return new Preview("abcdefghijk", url, "Video", "Author", 30);
@@ -263,11 +319,11 @@ class ServerTest {
         };
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, media, new TonieService())) {
             var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String token = Json.text(Json.object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             var response = server.handle(post("/api/preview", headers, "{\"url\":\"https://youtu.be/abcdefghijk\"}"));
             assertEquals(200, response.getStatus());
-            assertEquals("Video", Json.object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("title"));
+            assertEquals("Video", object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("title"));
         }
     }
     @Test void upstreamJsonFailureIsNotReportedAsMalformedClientRequest() throws Exception {
@@ -276,7 +332,7 @@ class ServerTest {
                 throw new com.fasterxml.jackson.core.JsonParseException(null, "upstream response");
             }
         };
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), tonies)) {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), tonies)) {
             var response = server.handle(request("GET", "/api/tonies", Map.of("Host", "localhost:8080")));
             assertEquals(502, response.getStatus());
             String body = new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8);
@@ -285,16 +341,16 @@ class ServerTest {
         }
     }
     @Test void storageFailuresDoNotExposeFilesystemDetails() throws Exception {
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             Files.writeString(root.resolve("records").resolve("audio").resolve("broken.json"), "{");
             var response = server.handle(request("GET", "/api/library", Map.of("Host", "localhost:8080")));
             assertEquals(502, response.getStatus());
-            String error = Json.text(Json.object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "error");
+            String error = text(object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "error");
             assertEquals("The backend could not complete this request. Check its log.", error);
         }
     }
     @Test void validatesPositionOnlyForUploadJobs() throws Exception {
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) throws java.io.IOException { throw new java.io.IOException("Test stopped"); }
         };
         int index = 0;
@@ -302,42 +358,42 @@ class ServerTest {
             try (FixtureServer server = new FixtureServer(root.resolve("library-" + index++), root.resolve("web"),
                     8080, media, new TonieService())) {
                 var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-                String token = Json.text(Json.object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+                String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
                 var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
                 var response = server.handle(post("/api/jobs", headers,
                         "{\"url\":\"https://youtu.be/abcdefghijk\",\"mode\":\"library\",\"title\":\"Video\",\"position\":" + position + "}"));
                 assertEquals(202, response.getStatus(), position);
-                assertEquals(0, Json.object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("position"));
+                assertEquals(0, object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("position"));
             }
         }
         try (FixtureServer server = new FixtureServer(root.resolve("upload"), root.resolve("web"),
                 8080, media, new TonieService())) {
             var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String token = Json.text(Json.object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             String job = "{\"url\":\"https://youtu.be/abcdefghijk\",\"title\":\"Video\",\"tonie\":\"test\",\"revision\":\"r\",\"position\":";
             var invalid = server.handle(post("/api/jobs", headers, job + "1.5}"));
             assertEquals(400, invalid.getStatus());
             assertEquals("position must be a whole number.",
-                    Json.object(new String(invalid.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("error"));
+                    object(new String(invalid.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("error"));
             assertEquals(202, server.handle(post("/api/jobs", headers, job + "1.0}")).getStatus());
         }
     }
     @Test void exposesSortedLibraryMetadataAndLocalArtwork() throws Exception {
         String id;
         byte[] artwork = {1, 2, 3};
-        try (LibraryService lib = new LibraryService(root)) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper())) {
             var z = lib.publish(Files.writeString(lib.staging.resolve("z.mp3"), "z"), "Zebra", 30, "import");
             var a = lib.publish(Files.writeString(lib.staging.resolve("a.mp3"), "a"), "Apple", 20, "youtube", "Creator");
             id = a.id();
             lib.saveArtwork(id, artwork);
             assertNotEquals(z.id(), id);
         }
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
+        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             var headers = Map.of("Host", "localhost:8080");
             var response = server.handle(request("GET", "/api/library?sort=title", headers));
             assertEquals(200, response.getStatus());
-            var items = (List<?>) Json.object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("items");
+            var items = (List<?>) object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("items");
             var first = (Map<?, ?>) items.get(0);
             assertEquals("Apple", first.get("title"));
             assertEquals("Creator", first.get("creator"));
@@ -350,7 +406,7 @@ class ServerTest {
     }
     @Test void preventsAccountAndChapterChangesDuringJob() throws Exception {
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) { return new Preview("abcdefghijk", url, "Video", "Author", 30); }
         };
         TonieService tonies = new TonieService() {
@@ -362,7 +418,7 @@ class ServerTest {
         };
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, media, tonies)) {
             var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String token = Json.text(Json.object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             String job = "{\"url\":\"https://youtu.be/abcdefghijk\",\"title\":\"Video\",\"tonie\":\"test\",\"revision\":\"r\",\"position\":0}";
             assertEquals(202, server.handle(post("/api/jobs", headers, job)).getStatus());

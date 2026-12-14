@@ -3,8 +3,8 @@ package io.github.teggr.storybook.web;
 import io.github.teggr.j2html.toolkit.templates.HtmlComponent;
 import io.github.teggr.j2html.toolkit.templates.HtmlTemplate;
 import io.github.teggr.j2html.toolkit.templates.RenderContext;
-import io.github.teggr.storybook.migrate.Json;
-import io.github.teggr.storybook.migrate.Protocol;
+import io.github.teggr.storybook.jobs.Protocol;
+import io.github.teggr.storybook.utils.Values;
 import io.github.teggr.storybook.web.StoryController.JobPanel;
 
 import java.util.Map;
@@ -24,7 +24,7 @@ public class StoryJobsComponent implements HtmlComponent {
 
     static DomContent renderPanel(StoryController.JobPanel panel) {
         Map<String, Object> job = panel.jobs().isEmpty() ? Map.of() : panel.jobs().get(0);
-        String id = Json.text(job, "id"), stage = Json.text(job, "stage");
+        String id = Values.text(job, "id"), stage = Values.text(job, "stage");
         boolean terminal = Protocol.terminal(stage);
         var result = div().withId("job-panel")
                 .attr("data-job-id", id).attr("data-job-stage", stage)
@@ -35,7 +35,7 @@ public class StoryJobsComponent implements HtmlComponent {
         if (terminal && id.equals(panel.flow().dismissedJob)) return result;
         int percent = job.get("percent") instanceof Number number ? number.intValue() : -1;
         var card = div().withClass("job-card");
-        card.with(div(h2(Json.text(job, "title") + " | " + stage.replace('_', ' ')),
+        card.with(div(h2(Values.text(job, "title") + " | " + stage.replace('_', ' ')),
                 iff(terminal, form(
                         StoryPageComponent.hidden("flow", panel.flow().id),
                         StoryPageComponent.hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
@@ -49,13 +49,13 @@ public class StoryJobsComponent implements HtmlComponent {
             if (percent >= 0) bar.withValue(Integer.toString(percent));
             card.with(bar);
         } else if (Protocol.COMPLETE.equals(stage)) {
-            card.with(p("library".equals(Json.text(job, "mode"))
+            card.with(p("library".equals(Values.text(job, "mode"))
                     ? "Downloaded and saved to your library."
                     : "Uploaded and chapter order verified. Tonie may still be transcoding; sync your Toniebox afterwards.")
                     .withClass("body"));
         }
-        if (!Json.text(job, "error").isEmpty()) card.with(p(Json.text(job, "error")).withClass("notice"));
-        if (!Json.text(job, "warning").isEmpty()) card.with(p(Json.text(job, "warning")).withClass("notice"));
+        if (!Values.text(job, "error").isEmpty()) card.with(p(Values.text(job, "error")).withClass("notice"));
+        if (!Values.text(job, "warning").isEmpty()) card.with(p(Values.text(job, "warning")).withClass("notice"));
         return result.with(card);
     }
 }

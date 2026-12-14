@@ -6,15 +6,17 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.*;
 
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Problem;
+import org.springframework.stereotype.Service;
+
 import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.tonie.internal.toniebox.TonieHandler;
 import io.github.teggr.storybook.tonie.internal.toniebox.beans.toniebox.*;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 import io.github.teggr.storybook.youtube.media.MediaTools.Progress;
 
-class TonieService implements Tonies {
+@Service
+public class TonieService implements Tonies {
     private Credentials credentials;
     public TonieService() {}
     public TonieService(Credentials credentials) { this.credentials = credentials; }
@@ -36,6 +38,18 @@ class TonieService implements Tonies {
     @Override
     public Map<String, Object> destination(String key) throws Exception {
         return connected(handler -> view(find(handler, key)));
+    }
+
+    @Override
+    public void checkCapacity(String key, String revision, int position, double duration) throws Exception {
+        Map<String, Object> tonie = destination(key);
+        if (!Objects.equals(tonie.get("revision"), revision))
+            throw new Problem(409, "The Tonie's chapters changed. Refresh and review.");
+        if (((Number) tonie.get("slots")).intValue() <= 0
+                || duration > ((Number) tonie.get("remaining")).doubleValue())
+            throw new Problem(409, "This Tonie does not have enough chapter or audio capacity.");
+        if (position > ((List<?>) tonie.get("chapters")).size())
+            throw new Problem(409, "The selected position is no longer valid.");
     }
     /** (non-Javadoc)
      * @see io.github.teggr.storybook.tonie.Tonies#deleteChapter(java.lang.String, java.lang.String, int)

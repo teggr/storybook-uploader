@@ -3,18 +3,21 @@ package io.github.teggr.storybook.library.internal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import io.github.teggr.storybook.jobs.internal.JobsService;
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
+@Service
 public final class LibraryImports {
     private final LibraryService library;
     private final MediaTools media;
-    private final JobsService jobs;
+    private final Jobs jobs;
 
-   public  LibraryImports(LibraryService library, MediaTools media, JobsService jobs) {
+   public  LibraryImports(LibraryService library, MediaTools media, Jobs jobs) {
         this.library = library;
         this.media = media;
         this.jobs = jobs;

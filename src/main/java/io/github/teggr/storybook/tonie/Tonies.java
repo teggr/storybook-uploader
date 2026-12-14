@@ -12,6 +12,8 @@ public interface Tonies {
 
     Map<String, Object> destination(String key) throws Exception;
 
+    void checkCapacity(String key, String revision, int position, double duration) throws Exception;
+
     Map<String, Object> deleteChapter(String key, String revision, int index) throws Exception;
 
     void upload(String key, String revision, int position, String title, Path file,

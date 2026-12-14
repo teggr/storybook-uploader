@@ -1,12 +1,14 @@
 package io.github.teggr.storybook.migrate;
 
+import static io.github.teggr.storybook.migrate.TestJson.mapper;
+
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 /** Explicit, test-only browser harness. Never logs in or mutates a real Tonie. */
@@ -20,7 +22,7 @@ public final class BrowserFixture {
             MediaTools.run(List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi",
                     "-i", "sine=frequency=440:duration=2", "-codec:a", "libmp3lame", sample.toString()),
                     Duration.ofSeconds(20), line -> {});
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) {
                 String id = videoId(url);
                 return new Preview(id, "https://www.youtube.com/watch?v=" + id,

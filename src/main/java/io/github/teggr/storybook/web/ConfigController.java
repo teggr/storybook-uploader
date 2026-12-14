@@ -7,10 +7,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.web.csrf.CsrfToken;
 import jakarta.validation.Valid;
-import io.github.teggr.storybook.jobs.internal.JobsService;
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Problem;
-import io.github.teggr.storybook.migrate.ApiContracts.AppConfig;
+import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.util.Map;
@@ -18,8 +17,8 @@ import java.util.Map;
 @RestController
 public class ConfigController {
     private final Credentials credentials;
-    private final JobsService jobs;
-    public ConfigController(Credentials credentials, JobsService jobs) {
+    private final Jobs jobs;
+    public ConfigController(Credentials credentials, Jobs jobs) {
         this.credentials = credentials;
         this.jobs = jobs;
     }
@@ -30,7 +29,7 @@ public class ConfigController {
     }
 
     @PostMapping("/api/credentials")
-    public ResponseEntity<String> saveCredentials(@Valid @RequestBody Requests.Credentials request) throws Exception {
+    public ResponseEntity<Object> saveCredentials(@Valid @RequestBody Requests.Credentials request) throws Exception {
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before changing credentials.");
             credentials.save(request.username(), request.password());

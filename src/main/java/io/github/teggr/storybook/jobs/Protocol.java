@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.migrate;
+package io.github.teggr.storybook.jobs;
 
 /** Wire names shared by the Java client and JVM backend. */
 public final class Protocol {

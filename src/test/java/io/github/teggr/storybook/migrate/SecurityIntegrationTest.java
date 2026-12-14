@@ -15,7 +15,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-import io.github.teggr.storybook.migrate.Json;
+import static io.github.teggr.storybook.migrate.TestJson.object;
+import static io.github.teggr.storybook.migrate.TestJson.text;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -86,7 +87,7 @@ class SecurityIntegrationTest {
         var config = mvc.perform(get("/api/config").header("Host", "localhost:8080").session(session))
                 .andReturn().getResponse();
         assertEquals(200, config.getStatus());
-        String csrfToken = Json.text(Json.object(config.getContentAsString()), "token");
+        String csrfToken = text(object(config.getContentAsString()), "token");
         assertFalse(csrfToken.isBlank());
         assertEquals(403, mvc.perform(post("/api/credentials").session(session)
                 .contentType("application/json").content("{\"username\":\"test\",\"password\":\"secret\"}"))
@@ -133,7 +134,7 @@ class SecurityIntegrationTest {
         MockHttpSession session = (MockHttpSession) login.getRequest().getSession(false);
         assertNotNull(session);
         var config = mvc.perform(get("/api/config").session(session)).andReturn().getResponse();
-        String token = Json.text(Json.object(config.getContentAsString()), "token");
+        String token = text(object(config.getContentAsString()), "token");
         assertFalse(token.isBlank());
 
         assertEquals(400, mvc.perform(post("/api/credentials").session(session)

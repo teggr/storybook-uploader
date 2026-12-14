@@ -1,8 +1,8 @@
 package io.github.teggr.storybook.jobs.internal;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-
-import io.github.teggr.storybook.migrate.Json;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,17 +11,20 @@ import java.util.*;
 
 import org.springframework.stereotype.Component;
 
+import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.utils.Values;
+
 @Component
-class JobStore {
+public class JobStore {
 
     record StoredJob(long order, Map<String, Object> job) {}
 
     private final Path jobs;
+    private final ObjectMapper mapper;
 
-    JobStore(Path root) throws IOException {
-        Path records = root.resolve("records");
-        if (!Files.exists(records) && Files.exists(root.resolve("library.db")))
-            throw new IOException("This library uses SQLite. Stop the backend and run scripts/SqliteToFiles.java before starting it.");
+    public JobStore(StorybookProperties properties, ObjectMapper mapper) throws IOException {
+        this.mapper = mapper;
+        Path records = properties.dataDirectory().resolve("records");
         jobs = records.resolve("jobs");
         try {
             if (Files.exists(records)) {
@@ -40,8 +43,8 @@ class JobStore {
         List<StoredJob> result = new ArrayList<>();
         for (Path path : files(jobs)) {
             StoredJob job = read(path, StoredJob.class);
-            if (job == null || job.job() == null || Json.text(job.job(), "id").isEmpty()
-                    || !path.getFileName().toString().equals(jobFileName(Json.text(job.job(), "id"))))
+            if (job == null || job.job() == null || Values.text(job.job(), "id").isEmpty()
+                    || !path.getFileName().toString().equals(jobFileName(Values.text(job.job(), "id"))))
                 throw new Failure(new IOException("Invalid job record: " + path));
             result.add(job);
         }
@@ -50,7 +53,7 @@ class JobStore {
     }
 
     void saveJob(Map<String, Object> job) throws IOException {
-        String id = Json.text(job, "id");
+        String id = Values.text(job, "id");
         if (id.isEmpty()) throw new Failure(new IOException("Job ID is required"));
         long order = jobs().stream().mapToLong(StoredJob::order).max().orElse(0);
         if (order == Long.MAX_VALUE) throw new Failure(new IOException("Job order exhausted"));
@@ -69,24 +72,25 @@ class JobStore {
         }
     }
 
-    private static <T> T read(Path path, Class<T> type) throws IOException {
+    private <T> T read(Path path, Class<T> type) throws IOException {
         try {
-            return Json.MAPPER.readerFor(type)
+            return mapper.readerFor(type)
                     .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
                           DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
-                          DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                          DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                          DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .readValue(path.toFile());
         }
-        catch (IOException e) { throw new Failure(e); }
+        catch (JacksonException e) { throw new Failure(e); }
     }
 
-    private static void write(Path path, Object value) throws IOException {
+    private void write(Path path, Object value) throws IOException {
         Path temp = null;
         try {
             temp = Files.createTempFile(path.getParent(), ".write-", ".tmp");
-            Json.MAPPER.writeValue(temp.toFile(), value);
+            mapper.writeValue(temp.toFile(), value);
             Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             if (temp != null) {
                 try { Files.deleteIfExists(temp); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             }

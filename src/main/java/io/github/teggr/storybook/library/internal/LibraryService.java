@@ -1,9 +1,10 @@
 package io.github.teggr.storybook.library.internal;
 
+import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.library.internal.FileStore.StoredAudio;
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.io.*;
@@ -14,14 +15,15 @@ import java.nio.file.*;
 import java.util.*;
 
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
-class LibraryService implements AutoCloseable, Library {
+public class LibraryService implements AutoCloseable, Library {
     private final FileStore store;
     private final FileChannel directoryLock;
     public final Path root, staging;
-    public LibraryService(Path root) throws Exception {
-        this.root = root.toAbsolutePath().normalize();
+    public LibraryService(StorybookProperties properties, ObjectMapper mapper) throws Exception {
+        this.root = properties.dataDirectory().normalize();
         staging = this.root.resolve("staging");
         Files.createDirectories(staging);
         directoryLock = FileChannel.open(this.root.resolve(".library.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -31,7 +33,7 @@ class LibraryService implements AutoCloseable, Library {
             } catch (OverlappingFileLockException e) {
                 throw new IOException("This audio library is already open in another backend.", e);
             }
-            store = new FileStore(this.root);
+            store = new FileStore(this.root, mapper);
             initialize();
         } catch (Exception e) {
             try { directoryLock.close(); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
@@ -84,7 +86,7 @@ public  synchronized List<Audio> list(String search, String sort) throws IOExcep
         Comparator<Audio> recent = Comparator.comparing(Audio::created).reversed().thenComparing(Audio::id);
         Comparator<Audio> order = switch (sort) {
             case "", "recent" -> recent;
-            case "title" -> Comparator.comparing((Audio a) -> sqliteNoCase(a.title()),
+            case "title" -> Comparator.comparing((Audio a) -> asciiCaseFold(a.title()),
                     (a, b) -> Arrays.compareUnsigned(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8)))
                     .thenComparing(recent);
             default -> throw new Problem(400, "Invalid library sort order.");
@@ -97,7 +99,7 @@ public  synchronized List<Audio> list(String search, String sort) throws IOExcep
         result.sort(order);
         return result;
     }
-    private static String sqliteNoCase(String value) {
+    private static String asciiCaseFold(String value) {
         StringBuilder result = new StringBuilder(value.length());
         for (char c : value.toCharArray()) result.append(c >= 'A' && c <= 'Z' ? (char) (c + 32) : c);
         return result.toString();

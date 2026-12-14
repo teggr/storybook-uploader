@@ -1,10 +1,11 @@
 package io.github.teggr.storybook.web;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
-import io.github.teggr.storybook.jobs.internal.JobsService;
-import io.github.teggr.storybook.migrate.Json;
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.utils.problems.Problem;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -26,9 +27,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public final class RequestBodies extends OncePerRequestFilter {
     private static final Set<String> JSON_ROUTES = Set.of(
             "/api/preview", "/api/credentials", "/api/tonies/delete-chapter", "/api/jobs");
-    private final JobsService jobs;
+    private final Jobs jobs;
+    private final ObjectMapper mapper;
 
-    public RequestBodies(JobsService jobs) { this.jobs = jobs; }
+    public RequestBodies(Jobs jobs, ObjectMapper mapper) { this.jobs = jobs; this.mapper = mapper; }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -53,9 +55,9 @@ public final class RequestBodies extends OncePerRequestFilter {
                     synchronized (jobs) {
                         if (jobs.busy()) {
                             try {
-                                if (Json.object(new String(bytes, StandardCharsets.UTF_8)) == null)
+                                if (mapper.readValue(bytes, new TypeReference<java.util.Map<String, Object>>() {}) == null)
                                     throw new Problem(400, "Malformed JSON request.");
-                            } catch (JsonProcessingException error) { throw new Problem(400, "Malformed JSON request."); }
+                            } catch (JacksonException error) { throw new Problem(400, "Malformed JSON request."); }
                             throw new Problem(409, "Another audio job is active. Wait for it to finish.");
                         }
                     }
@@ -66,7 +68,7 @@ public final class RequestBodies extends OncePerRequestFilter {
             response.setStatus(error.status);
             response.setContentType("application/json;charset=UTF-8");
             response.setHeader("Cache-Control", "no-store");
-            response.getWriter().write(Json.write(java.util.Map.of("error", error.getMessage())));
+            response.getWriter().write(mapper.writeValueAsString(java.util.Map.of("error", error.getMessage())));
         }
     }
 

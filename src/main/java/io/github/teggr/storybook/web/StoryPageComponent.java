@@ -3,9 +3,8 @@ package io.github.teggr.storybook.web;
 import io.github.teggr.j2html.toolkit.templates.HtmlComponent;
 import io.github.teggr.j2html.toolkit.templates.HtmlTemplate;
 import io.github.teggr.j2html.toolkit.templates.RenderContext;
-import io.github.teggr.storybook.library.internal.LibraryService;
-import io.github.teggr.storybook.library.internal.LibraryService.Audio;
-import io.github.teggr.storybook.migrate.Json;
+import io.github.teggr.storybook.library.Audio;
+import io.github.teggr.storybook.utils.Values;
 import io.github.teggr.storybook.web.StoryController.JobPanel;
 import io.github.teggr.storybook.web.StoryController.Page;
 import io.github.teggr.storybook.youtube.media.MediaTools;
@@ -134,7 +133,7 @@ public class StoryPageComponent implements HtmlComponent {
         if (p.audioItems().isEmpty()) items.with(p(p.query().isBlank()
                 ? "No stories saved yet. Import an MP3, or add a YouTube story."
                 : "No stories match your search.").withClass("body"));
-        for (LibraryService.Audio item : p.audioItems()) {
+        for (Audio item : p.audioItems()) {
             var artwork = item.artwork()
                     ? img().withSrc("/stories/media/artwork/" + item.id()).withAlt("").withClass("artwork")
                     : img().withSrc("/assets/fallback.svg").withAlt("").withClass("artwork");
@@ -162,10 +161,10 @@ public class StoryPageComponent implements HtmlComponent {
                 a("Refresh").withHref(url(p, "tonies")).withClass("button"),
                 a("Account").withHref(url(p, "account")).withClass("button")).withClass("card");
         for (Map<String, Object> tonie : p.tonies()) {
-            String key = Json.text(tonie, "key");
-            boolean selected = p.destination() != null && key.equals(Json.text(p.destination(), "key"));
+            String key = Values.text(tonie, "key");
+            boolean selected = p.destination() != null && key.equals(Values.text(p.destination(), "key"));
             double used = number(tonie, "used"), total = used + number(tonie, "remaining");
-            var tile = div(div(div(h3(Json.text(tonie, "name")),
+            var tile = div(div(div(h3(Values.text(tonie, "name")),
                                     p(chapters(tonie).size() + " stories | " + duration(number(tonie, "remaining")) + " free")
                                             .withClass("body")),
                             action(p, "select-tonie", hidden("tonie", key),
@@ -185,7 +184,7 @@ public class StoryPageComponent implements HtmlComponent {
     private DomContent chapterList(StoryController.Page p) {
         Map<String, Object> destination = p.destination();
         List<?> chapters = chapters(destination);
-        var card = div(h2("On " + Json.text(destination, "name"))).withClass("card");
+        var card = div(h2("On " + Values.text(destination, "name"))).withClass("card");
         if (chapters.isEmpty()) card.with(p("No chapters yet. Yours will be the first.").withClass("body"));
         for (int i = 0; i < chapters.size(); i++) {
             if (!(chapters.get(i) instanceof Map<?, ?> chapter)) continue;
@@ -194,8 +193,8 @@ public class StoryPageComponent implements HtmlComponent {
                                     p(duration(number(chapter, "duration"))
                                             + (Boolean.TRUE.equals(chapter.get("transcoding")) ? " | Processing" : ""))
                                             .withClass("body")),
-                            action(p, "delete-chapter", hidden("tonie", Json.text(destination, "key")),
-                                    hidden("revision", Json.text(destination, "revision")), hidden("position", Integer.toString(i)),
+                            action(p, "delete-chapter", hidden("tonie", Values.text(destination, "key")),
+                                    hidden("revision", Values.text(destination, "revision")), hidden("position", Integer.toString(i)),
                                     button("Delete chapter").withType("submit").withCondDisabled(p.busy()))
                                     .attr("onsubmit", "return confirm('Delete this chapter? Other chapters are kept.')"))
                     .withClass("story-row row"));
@@ -225,10 +224,10 @@ public class StoryPageComponent implements HtmlComponent {
         position.with(option((chapters.size() + 1) + ". At the end (append)")
                 .withValue(Integer.toString(chapters.size())).isSelected());
         return card.with(h3(title), p(duration(length)).withClass("body"),
-                label("Destination"), p(Json.text(destination, "name") + " | "
+                label("Destination"), p(Values.text(destination, "name") + " | "
                         + duration(number(destination, "remaining")) + " available").withClass("body"),
-                action(p, "upload", hidden("tonie", Json.text(destination, "key")), hidden("source", source),
-                        hidden("revision", Json.text(destination, "revision")),
+                action(p, "upload", hidden("tonie", Values.text(destination, "key")), hidden("source", source),
+                        hidden("revision", Values.text(destination, "revision")),
                         label("Chapter title").withFor("chapter-title"),
                         input().withId("chapter-title").withName("title").withValue(title).attr("maxlength", "200").isRequired(),
                         label("Insert new chapter").withFor("position"), position,
@@ -239,8 +238,8 @@ public class StoryPageComponent implements HtmlComponent {
                                 .withClass("primary").withCondDisabled(!fits || p.busy()))
                         .withId("review-form")
                         .attr("data-draft-source", source)
-                        .attr("data-draft-tonie", Json.text(destination, "key"))
-                        .attr("data-draft-revision", Json.text(destination, "revision"))
+                        .attr("data-draft-tonie", Values.text(destination, "key"))
+                        .attr("data-draft-revision", Values.text(destination, "revision"))
                         .attr("onsubmit", "return confirm('Upload this story to the selected Tonie?')"));
     }
 

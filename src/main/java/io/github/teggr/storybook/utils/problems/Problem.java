@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.migrate;
+package io.github.teggr.storybook.utils.problems;
 
 public final class Problem extends RuntimeException {
     public final int status;

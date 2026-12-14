@@ -1,15 +1,16 @@
 package io.github.teggr.storybook.web;
 
-import io.github.teggr.storybook.jobs.internal.JobsService;
+import io.github.teggr.storybook.flows.StoryFlow;
+import io.github.teggr.storybook.jobs.JobRequest;
+import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.internal.FileStore;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.library.internal.LibraryImports;
-import io.github.teggr.storybook.migrate.ApiContracts;
-import io.github.teggr.storybook.migrate.Credentials;
-import io.github.teggr.storybook.migrate.Problem;
-import io.github.teggr.storybook.migrate.StoryFlow;
-import io.github.teggr.storybook.migrate.ApiContracts.JobRequest;
-import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.tonie.Tonies;
+import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.youtube.AudioJobs;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
@@ -42,27 +43,29 @@ import static j2html.TagCreator.*;
 public class StoryController {
     private static final Logger LOG = LoggerFactory.getLogger(StoryController.class);
     private final Credentials credentials;
-    private final TonieService tonies;
+    private final Tonies tonies;
     private final LibraryService library;
     private final LibraryImports imports;
     private final MediaTools media;
-    private final JobsService jobs;
+    private final Jobs jobs;
+    private final AudioJobs audioJobs;
 
-    public StoryController(Credentials credentials, TonieService tonies, LibraryService library,
-                    LibraryImports imports, MediaTools media, JobsService jobs) {
+    public StoryController(Credentials credentials, Tonies tonies, LibraryService library,
+                    LibraryImports imports, MediaTools media, Jobs jobs, AudioJobs audioJobs) {
         this.credentials = credentials;
         this.tonies = tonies;
         this.library = library;
         this.imports = imports;
         this.media = media;
         this.jobs = jobs;
+        this.audioJobs = audioJobs;
     }
 
     public record JobPanel(String tab, StoryFlow flow, CsrfToken csrf, List<Map<String, Object>> jobs) {}
 
    public  record Page(String tab, StoryFlow flow, CsrfToken csrf, List<Map<String, Object>> jobs,
                 List<Map<String, Object>> tonies, Map<String, Object> destination,
-                MediaTools.Preview preview, LibraryService.Audio audio, List<LibraryService.Audio> audioItems, String query, String sort,
+                MediaTools.Preview preview, Audio audio, List<Audio> audioItems, String query, String sort,
                 String notice, boolean configured, boolean busy) {}
 
     @GetMapping("/stories")
@@ -249,7 +252,7 @@ public class StoryController {
             if (!selectedSource.equals(source))
                 throw new Problem(409, "The selected story changed. Review it again before uploading.");
             String url = flow.preview == null ? "" : flow.preview.url();
-            jobs.start(new JobRequest(url, flow.audioId, "upload", title, key, revision, position));
+            jobs.start(audioJobs.create(new JobRequest(url, flow.audioId, "upload", title, key, revision, position)));
         }
         return redirect("tonies", flow);
     }
@@ -259,7 +262,7 @@ public class StoryController {
         StoryFlow flow = StoryFlow.require(session, id);
         synchronized (flow) {
             if (flow.preview == null) throw new Problem(400, "Preview a YouTube video first.");
-            jobs.start(new JobRequest(flow.preview.url(), "", "library", flow.preview.title(), "", "", 0));
+            jobs.start(audioJobs.create(new JobRequest(flow.preview.url(), "", "library", flow.preview.title(), "", "", 0)));
         }
         return redirect("youtube", flow);
     }
@@ -275,7 +278,7 @@ public class StoryController {
     }
 
     private String page(String tab, StoryFlow flow, CsrfToken csrf, List<Map<String, Object>> characters,
-                        Map<String, Object> destination, List<LibraryService.Audio> items, String query,
+                        Map<String, Object> destination, List<Audio> items, String query,
                         String sort, String notice, Model model) throws Exception {
         MediaTools.Preview preview;
         String selectedId;
@@ -283,7 +286,7 @@ public class StoryController {
             preview = flow.preview;
             selectedId = flow.audioId;
         }
-        LibraryService.Audio selected = null;
+        Audio selected = null;
         if (!selectedId.isEmpty()) {
             try {
                 selected = library.get(selectedId);

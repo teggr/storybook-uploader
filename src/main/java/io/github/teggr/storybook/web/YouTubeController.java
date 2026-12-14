@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.Valid;
-import io.github.teggr.storybook.migrate.ApiContracts.PreviewView;
 import io.github.teggr.storybook.web.Requests.Preview;
+import io.github.teggr.storybook.youtube.PreviewView;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 @RestController

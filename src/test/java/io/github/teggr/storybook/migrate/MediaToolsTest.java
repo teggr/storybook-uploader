@@ -1,5 +1,7 @@
 package io.github.teggr.storybook.migrate;
 
+import static io.github.teggr.storybook.migrate.TestJson.mapper;
+
 import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
@@ -15,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import io.github.teggr.storybook.migrate.Problem;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 class MediaToolsTest {
@@ -88,8 +90,44 @@ class MediaToolsTest {
         }
     }
 
+    @Test void targetedShutdownDoesNotStopAnotherMediaProcess() throws Exception {
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        CountDownLatch started = new CountDownLatch(2);
+        AtomicReference<Thread> first = new AtomicReference<>(), second = new AtomicReference<>();
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> a = workers.submit(() -> runFixture(java, classpath, first, started));
+            Future<?> b = workers.submit(() -> runFixture(java, classpath, second, started));
+            assertTrue(started.await(10, TimeUnit.SECONDS));
+            MediaTools.stopFor(first.get());
+            assertThrows(ExecutionException.class, () -> a.get(10, TimeUnit.SECONDS));
+            assertFalse(b.isDone(), "Unrelated media process was stopped");
+            MediaTools.stopFor(second.get());
+            assertThrows(ExecutionException.class, () -> b.get(10, TimeUnit.SECONDS));
+        } finally {
+            if (first.get() != null) MediaTools.stopFor(first.get());
+            if (second.get() != null) MediaTools.stopFor(second.get());
+            workers.shutdownNow();
+        }
+    }
+
+    private static void runFixture(String java, String classpath, AtomicReference<Thread> owner, CountDownLatch started) {
+        owner.set(Thread.currentThread());
+        try {
+            MediaTools.run(List.of(java, "-cp", classpath, ProcessFixture.class.getName(), "signal"),
+                    Duration.ofSeconds(30), line -> { if ("ready".equals(line)) started.countDown(); });
+        } catch (Exception e) {
+            throw new CompletionException(e);
+        }
+    }
+
     public static final class ProcessFixture {
         public static void main(String[] args) throws Exception {
+            if ("signal".equals(args[0])) {
+                System.out.println("ready");
+                System.out.flush();
+            }
             if ("parent".equals(args[0])) {
                 String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
                 Process child = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
@@ -105,12 +143,12 @@ class MediaToolsTest {
         Path mp3 = temp.resolve("sample.mp3");
         MediaTools.run(List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi",
                 "-i", "sine=frequency=440:duration=1", "-codec:a", "libmp3lame", mp3.toString()), Duration.ofSeconds(20), line -> {});
-        assertTrue(new MediaTools().probe(mp3) >= 1);
+        assertTrue(new MediaTools(mapper()).probe(mp3) >= 1);
         Path wav = temp.resolve("renamed.mp3");
         MediaTools.run(List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-i",
                 mp3.toString(), "-codec:a", "copy", "-f", "wav", wav.toString()), Duration.ofSeconds(20), line -> {});
-        assertEquals(400, assertThrows(Problem.class, () -> new MediaTools().probe(wav)).status);
+        assertEquals(400, assertThrows(Problem.class, () -> new MediaTools(mapper()).probe(wav)).status);
         Files.writeString(temp.resolve("invalid.mp3"), "not an audio file");
-        assertThrows(IOException.class, () -> new MediaTools().probe(temp.resolve("invalid.mp3")));
+        assertThrows(IOException.class, () -> new MediaTools(mapper()).probe(temp.resolve("invalid.mp3")));
     }
 }

@@ -1,13 +1,18 @@
-package io.github.teggr.storybook.migrate;
+package io.github.teggr.storybook.jobs.internal;
+
+import io.github.teggr.storybook.StorybookProperties;
+
+import static io.github.teggr.storybook.migrate.TestJson.mapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.teggr.storybook.jobs.internal.JobsService;
 import io.github.teggr.storybook.library.internal.LibraryService;
-import io.github.teggr.storybook.migrate.Problem;
-import io.github.teggr.storybook.migrate.ApiContracts.JobRequest;
 import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
+import io.github.teggr.storybook.youtube.AudioJobs;
+import io.github.teggr.storybook.jobs.Job;
+import io.github.teggr.storybook.jobs.JobRequest;
 
 import java.nio.file.*;
 import java.io.IOException;
@@ -34,8 +39,44 @@ class JobsTest {
             throw new IOException("Test connection failed");
         }
     }
+    @Test void runsAnIndependentJobAndPersistsItsProgress() throws Exception {
+            try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper())) {
+                AudioJobs recovery = new AudioJobs(lib, new MediaTools(mapper()), new FakeTonie());
+                try (JobsService jobs = new JobsService(new JobStore(new StorybookProperties(root.toString()), mapper()), recovery)) {
+                    Job task = new Job() {
+                        public void validate() {}
+                        public Map<String, Object> metadata() { return Map.of("title", "Generic"); }
+                        public void execute(Context context) throws Exception {
+                            context.update("WORKING", 50);
+                            context.put("result", "done");
+                        }
+                        public String failureMessage(Exception e, String stage) { return e.getMessage(); }
+                    };
+                    jobs.start(task);
+                    long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    while (jobs.busy() && System.nanoTime() < end) Thread.sleep(10);
+                    assertFalse(jobs.busy());
+                    assertEquals("COMPLETE", jobs.list().get(0).get("stage"));
+                    assertEquals("done", jobs.list().get(0).get("result"));
+                }
+            }
+        }
+
+    @Test void recoversExistingInterruptedJobRecords() throws Exception {
+            try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper())) {
+                JobStore store = new JobStore(new StorybookProperties(root.toString()), mapper());
+                store.saveJob(new LinkedHashMap<>(Map.of("id", "old", "mode", "library", "stage", "DOWNLOADING")));
+                AudioJobs recovery = new AudioJobs(lib, new MediaTools(mapper()), new FakeTonie());
+                try (JobsService jobs = new JobsService(store, recovery)) {
+                    Map<String, Object> job = jobs.list().get(0);
+                    assertEquals("INTERRUPTED", job.get("stage"));
+                    assertTrue(job.get("error").toString().contains("library"));
+                    assertFalse(job.get("error").toString().contains("Tonie"));
+                }
+            }
+        }
     @Test void retainsNewDownloadWhenRemoteUploadFails() throws Exception {
-        MediaTools fake = new MediaTools() {
+        MediaTools fake = new MediaTools(mapper()) {
             @Override public  Preview preview(String url) { return new Preview("abcdefghijk", url, "Saved story", "Author", 30); }
             @Override public  Path download(Preview p, Path dir, Progress progress) throws Exception {
                 progress.update("DOWNLOADING", 50);
@@ -44,7 +85,7 @@ class JobsTest {
             @Override public  double probe(Path file) { return 30; }
             @Override public  byte[] thumbnail(String id) { return new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff}; }
         };
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, fake, new FakeTonie())) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, fake, new FakeTonie())) {
             jobs.start(videoRequest());
             await(jobs);
             assertEquals(1, lib.list("").size());
@@ -63,7 +104,7 @@ class JobsTest {
                 entered.countDown(); release.await(5, TimeUnit.SECONDS);
             }
         };
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, new MediaTools(), fake)) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, new MediaTools(mapper()), fake)) {
             var a = lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 30, "import");
             jobs.start(request(a.id())); assertTrue(entered.await(5, TimeUnit.SECONDS));
             assertEquals(409, assertThrows(Problem.class, () -> jobs.start(request(a.id()))).status);
@@ -73,7 +114,7 @@ class JobsTest {
         }
     }
     @Test void downloadsToLibraryWithoutConnectingToTonieAndReportsMissingArtwork() throws Exception {
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) { return new Preview("abcdefghijk", url, "Video", "Author", 30); }
             @Override public Path download(Preview p, Path dir, Progress progress) throws Exception {
                 return Files.writeString(dir.resolve("audio.mp3"), "audio");
@@ -84,7 +125,7 @@ class JobsTest {
         TonieService unavailable = new TonieService() {
             @Override public Map<String, Object> destination(String key) { fail("Should not connect to Tonie"); return null; }
         };
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, media, unavailable)) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, media, unavailable)) {
             jobs.start(new JobRequest("https://youtu.be/abcdefghijk", null, "library", "Video", null, null, null));
             await(jobs);
             assertEquals("COMPLETE", jobs.list().get(0).get("stage"));
@@ -94,7 +135,7 @@ class JobsTest {
         }
     }
     @Test void artworkWarningSurvivesUploadFailureAndReconnect() throws Exception {
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) { return new Preview("abcdefghijk", url, "Video", "Author", 30); }
             @Override public Path download(Preview p, Path dir, Progress progress) throws Exception {
                 return Files.writeString(dir.resolve("audio.mp3"), "audio");
@@ -102,26 +143,26 @@ class JobsTest {
             @Override public double probe(Path file) { return 30; }
             @Override public byte[] thumbnail(String id) throws IOException { throw new IOException("unavailable"); }
         };
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, media, new FakeTonie())) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, media, new FakeTonie())) {
             jobs.start(videoRequest()); await(jobs);
             assertEquals("FAILED", jobs.list().get(0).get("stage"));
             assertTrue(jobs.list().get(0).get("warning").toString().contains("fallback"));
             assertTrue(jobs.list().get(0).get("error").toString().contains("before retrying"));
         }
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, media, new FakeTonie())) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, media, new FakeTonie())) {
             assertTrue(jobs.list().get(0).get("warning").toString().contains("fallback"));
             assertEquals("FAILED", jobs.list().get(0).get("stage"));
         }
     }
     @Test void storageFailureDoesNotExposeFilesystemDetailsInJobStatus() throws Exception {
-        MediaTools media = new MediaTools() {
+        MediaTools media = new MediaTools(mapper()) {
             @Override public Preview preview(String url) { return new Preview("abcdefghijk", url, "Video", "Author", 30); }
             @Override public  Path download(Preview p, Path dir, Progress progress) throws Exception {
                 return Files.writeString(dir.resolve("audio.mp3"), "audio");
             }
             @Override public  double probe(Path file) { return 30; }
         };
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, media, new FakeTonie())) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, media, new FakeTonie())) {
             Path audio = root.resolve("records").resolve("audio");
             Files.delete(audio);
             Files.writeString(audio, "blocked");
@@ -141,19 +182,34 @@ class JobsTest {
                 finally { stopped.countDown(); }
             }
         };
-        try (LibraryService lib = new LibraryService(root); JobsService jobs = new JobsService(lib, new MediaTools(), tonies)) {
+        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper()); Harness jobs = new Harness(lib, new MediaTools(mapper()), tonies)) {
             var item = lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 30, "import");
             jobs.start(request(item.id()));
             assertTrue(entered.await(5, TimeUnit.SECONDS));
             jobs.close();
             assertTrue(stopped.await(5, TimeUnit.SECONDS));
             assertFalse(jobs.busy());
-            assertEquals("FAILED", lib.jobs().get(0).get("stage"));
+            assertEquals("FAILED", jobs.list().get(0).get("stage"));
         }
     }
-    static void await(JobsService jobs) throws Exception {
+    static void await(Harness jobs) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (jobs.busy() && System.nanoTime() < end) Thread.sleep(10);
         assertFalse(jobs.busy(), "Job did not finish");
+    }
+
+    static final class Harness implements AutoCloseable {
+        private final AudioJobs audioJobs;
+        private final JobsService jobs;
+
+        Harness(LibraryService library, MediaTools media, TonieService tonies) throws Exception {
+            audioJobs = new AudioJobs(library, media, tonies);
+            jobs = new JobsService(new JobStore(new StorybookProperties(library.root.toString()), mapper()), audioJobs);
+        }
+
+        void start(JobRequest request) throws Exception { jobs.start(audioJobs.create(request)); }
+        boolean busy() { return jobs.busy(); }
+        List<Map<String, Object>> list() throws Exception { return jobs.list(); }
+        @Override public void close() { jobs.close(); }
     }
 }
