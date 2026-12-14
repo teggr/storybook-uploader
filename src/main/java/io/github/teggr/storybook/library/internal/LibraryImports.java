@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 

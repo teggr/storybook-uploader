@@ -18,6 +18,8 @@ public final class StoryFlow {
    public  volatile String audioId = "";
    public  volatile String tonie = "";
    public  volatile String dismissedJob = "";
+   public  volatile String youtubeJobId = "";
+   public  volatile boolean importCompleted;
 
    public  static StoryFlow create(HttpSession session) {
         synchronized (session) {

@@ -1,6 +1,7 @@
 package io.github.teggr.storybook.migrate;
 
-import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.TestStorybookProperties;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 
 import static io.github.teggr.storybook.migrate.TestJson.mapper;
 
@@ -21,7 +22,7 @@ import java.util.List;
 
 class TonieServiceTest {
     @Test void explainsUnexpectedTonieResponseWithoutExposingIt(@TempDir Path root) throws Exception {
-        Credentials credentials = new Credentials(new StorybookProperties(root.toString()), mapper());
+        Credentials credentials = new Credentials(new FileStorage(TestStorybookProperties.withData(root)), mapper());
         credentials.save("user", "password");
         TonieService service = new TonieService() {
             @Override public TonieHandler newHandler() {

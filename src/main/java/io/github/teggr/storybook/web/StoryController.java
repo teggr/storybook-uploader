@@ -1,14 +1,14 @@
 package io.github.teggr.storybook.web;
 
 import io.github.teggr.storybook.flows.StoryFlow;
-import io.github.teggr.storybook.jobs.JobRequest;
-import io.github.teggr.storybook.jobs.Jobs;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.internal.FileStore;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.library.internal.LibraryImports;
 import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.utils.jobs.JobRequest;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.AudioJobs;
 import io.github.teggr.storybook.youtube.media.MediaTools;
@@ -71,7 +71,7 @@ public class StoryController {
     @GetMapping("/stories")
     String start(HttpSession session) {
         StoryFlow flow = StoryFlow.create(session);
-        return redirect(credentials.configured() ? "tonies" : "account", flow);
+        return redirect("library", flow);
     }
 
     @GetMapping("/stories/tonies")
@@ -105,17 +105,24 @@ public class StoryController {
                    @RequestParam(value = "sort", defaultValue = "recent") String sort,
                    HttpSession session, CsrfToken csrf, Model model) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
-        if (!credentials.configured()) return redirect("account", flow);
         if (query.length() > 200) throw new Problem(400, "Search terms must contain at most 200 characters.");
         return page("library", flow, csrf, List.of(), null, library.list(query.trim(), sort),
                 query, sort, "", model);
+    }
+
+    @GetMapping("/stories/import")
+    String importPage(@RequestParam("flow") String id,
+                      @RequestParam(value = "imported", defaultValue = "false") boolean imported,
+                      HttpSession session, CsrfToken csrf, Model model) throws Exception {
+        StoryFlow flow = StoryFlow.require(session, id);
+        if (imported && flow.importCompleted) model.addAttribute("message", "MP3 saved to your library.");
+        return page("import", flow, csrf, List.of(), null, List.of(), "", "recent", "", model);
     }
 
     @GetMapping("/stories/youtube")
     String youtube(@RequestParam("flow") String id, HttpSession session, CsrfToken csrf,
                    Model model) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
-        if (!credentials.configured()) return redirect("account", flow);
         return page("youtube", flow, csrf, List.of(), null, List.of(), "", "recent", "", model);
     }
 
@@ -132,7 +139,7 @@ public class StoryController {
                        HttpSession session, CsrfToken csrf,
                        Model model) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
-        if (!List.of("tonies", "library", "youtube", "account").contains(tab))
+        if (!List.of("tonies", "library", "import", "youtube", "account").contains(tab))
             throw new Problem(400, "Invalid page.");
         model.addAttribute("panel", new JobPanel(tab, flow, csrf, jobs.list()));
         return "story-jobs";
@@ -159,6 +166,7 @@ public class StoryController {
             generation = ++flow.previewGeneration;
             flow.preview = null;
             flow.audioId = "";
+            flow.youtubeJobId = "";
         }
         MediaTools.Preview preview = media.preview(url);
         synchronized (flow) {
@@ -176,8 +184,22 @@ public class StoryController {
         synchronized (flow) {
             flow.previewGeneration++;
             flow.preview = null;
+            flow.youtubeJobId = "";
         }
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/stories/next-video")
+    String nextVideo(@RequestParam("flow") String id, HttpSession session) {
+        StoryFlow flow = StoryFlow.require(session, id);
+        synchronized (flow) {
+            flow.previewGeneration++;
+            flow.preview = null;
+            flow.audioId = "";
+            flow.dismissedJob = flow.youtubeJobId;
+            flow.youtubeJobId = "";
+        }
+        return redirect("youtube", flow);
     }
 
     @PostMapping("/stories/select-audio")
@@ -205,11 +227,11 @@ public class StoryController {
     @PostMapping("/stories/import")
     String importAudio(@RequestParam("flow") String id,
                        @RequestParam(value = "file", required = false) MultipartFile file,
-                       HttpSession session, RedirectAttributes redirect) throws Exception {
+                       HttpSession session) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
         imports.importAudio(file);
-        redirect.addFlashAttribute("message", "MP3 saved to your library.");
-        return redirect("library", flow);
+        flow.importCompleted = true;
+        return redirect("import", flow) + "&imported=true";
     }
 
     @PostMapping("/stories/delete-audio")
@@ -262,7 +284,9 @@ public class StoryController {
         StoryFlow flow = StoryFlow.require(session, id);
         synchronized (flow) {
             if (flow.preview == null) throw new Problem(400, "Preview a YouTube video first.");
-            jobs.start(audioJobs.create(new JobRequest(flow.preview.url(), "", "library", flow.preview.title(), "", "", 0)));
+            Map<String, Object> started = jobs.start(audioJobs.create(
+                    new JobRequest(flow.preview.url(), "", "library", flow.preview.title(), "", "", 0)));
+            flow.youtubeJobId = Objects.toString(started.get("id"), "");
         }
         return redirect("youtube", flow);
     }
@@ -271,7 +295,7 @@ public class StoryController {
     String dismiss(@RequestParam("flow") String id, @RequestParam("job") String job,
                    @RequestParam("tab") String tab, HttpSession session) {
         StoryFlow flow = StoryFlow.require(session, id);
-        if (!List.of("tonies", "library", "youtube", "account").contains(tab))
+        if (!List.of("tonies", "library", "import", "youtube", "account").contains(tab))
             throw new Problem(400, "Invalid page.");
         synchronized (flow) { flow.dismissedJob = job; }
         return redirect(tab, flow);

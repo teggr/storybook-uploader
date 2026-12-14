@@ -6,8 +6,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import io.github.teggr.storybook.jobs.JobRequest;
-import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.utils.jobs.JobRequest;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.youtube.AudioJobs;
 
 import java.util.Map;

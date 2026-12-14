@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.web.csrf.CsrfToken;
 import jakarta.validation.Valid;
-import io.github.teggr.storybook.jobs.Jobs;
 import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 

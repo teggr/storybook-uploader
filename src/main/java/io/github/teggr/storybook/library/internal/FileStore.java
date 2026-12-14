@@ -5,6 +5,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 
 import io.github.teggr.storybook.library.Audio;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -19,22 +20,13 @@ public final class FileStore {
     }
     record StoredJob(long order, Map<String, Object> job) {}
 
-    private final Path audio, jobs;
+    private final Path audio;
     private final ObjectMapper mapper;
 
-    FileStore(Path root, ObjectMapper mapper) throws IOException {
+    FileStore(FileStorage storage, ObjectMapper mapper) throws IOException {
         this.mapper = mapper;
-        Path records = root.resolve("records");
-        audio = records.resolve("audio");
-        jobs = records.resolve("jobs");
         try {
-            if (Files.exists(records)) {
-                if (!Files.isDirectory(audio) || !Files.isDirectory(jobs))
-                    throw new IOException("The records directory is incomplete: " + records);
-            } else {
-                Files.createDirectories(audio);
-                Files.createDirectories(jobs);
-            }
+            audio = storage.resolve(Path.of("records", "audio").toString());
         } catch (IOException e) {
             throw new Failure(e);
         }

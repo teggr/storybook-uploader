@@ -8,9 +8,9 @@ import java.util.Map;
 
 import org.springframework.stereotype.Service;
 
-import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.utils.Values;
 import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -21,8 +21,8 @@ public final class Credentials {
     private final Path file;
     private final ObjectMapper mapper;
 
-    public Credentials(StorybookProperties properties, ObjectMapper mapper) {
-        file = properties.dataDirectory().resolve("tonie-credentials.json");
+    public Credentials(FileStorage storage, ObjectMapper mapper) throws IOException {
+        file = storage.resolve("").resolve("tonie-credentials.json");
         this.mapper = mapper;
     }
 

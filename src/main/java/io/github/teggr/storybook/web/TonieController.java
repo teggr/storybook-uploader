@@ -6,9 +6,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import io.github.teggr.storybook.jobs.Jobs;
 import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.utils.Values;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.web.Requests.DeleteChapter;
 import jakarta.validation.Valid;

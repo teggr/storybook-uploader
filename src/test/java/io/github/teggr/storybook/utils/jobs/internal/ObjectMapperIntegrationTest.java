@@ -1,12 +1,15 @@
-package io.github.teggr.storybook.jobs.internal;
+package io.github.teggr.storybook.utils.jobs.internal;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.utils.jobs.Jobs;
+import io.github.teggr.storybook.utils.jobs.internal.JobStore;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 import io.github.teggr.storybook.web.ConfigController;
 import io.github.teggr.storybook.web.Errors;
 import io.github.teggr.storybook.web.RequestBodies;
@@ -35,6 +38,12 @@ class ObjectMapperIntegrationTest {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(
                     new MapPropertySource("test", Map.of("storybook.data", root.toString())));
+            context.registerBean(StorybookProperties.class, () -> {
+                var properties = new StorybookProperties();
+                properties.setData(root.toString());
+                return properties;
+            });
+            context.registerBean(FileStorage.class);
             context.registerBean(ObjectMapper.class, () -> mapper);
             context.registerBean(LibraryService.class);
             context.registerBean(JobStore.class);
@@ -51,7 +60,7 @@ class ObjectMapperIntegrationTest {
             context.getBean(JobStore.class).saveJob(Map.of("id", "job"));
             context.getBean(Credentials.class).save("user", "password");
             assertTrue(Files.readString(root.resolve("records").resolve("audio").resolve(item.id() + ".json")).contains("\n"));
-            try (var files = Files.list(root.resolve("records").resolve("jobs"))) {
+            try (var files = Files.list(root.resolve("jobs"))) {
                 assertTrue(Files.readString(files.findFirst().orElseThrow()).contains("\n"));
             }
             assertTrue(Files.readString(root.resolve("tonie-credentials.json")).contains("\n"));

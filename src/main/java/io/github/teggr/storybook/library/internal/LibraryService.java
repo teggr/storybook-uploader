@@ -5,6 +5,7 @@ import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.library.internal.FileStore.StoredAudio;
 import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.io.*;
@@ -33,7 +34,7 @@ public class LibraryService implements AutoCloseable, Library {
             } catch (OverlappingFileLockException e) {
                 throw new IOException("This audio library is already open in another backend.", e);
             }
-            store = new FileStore(this.root, mapper);
+            store = new FileStore(new FileStorage(properties), mapper);
             initialize();
         } catch (Exception e) {
             try { directoryLock.close(); } catch (IOException cleanup) { e.addSuppressed(cleanup); }

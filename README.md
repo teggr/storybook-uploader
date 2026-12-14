@@ -61,7 +61,8 @@ including `server.port` / `SERVER_PORT`, `server.address` / `SERVER_ADDRESS`,
 External settings can be loaded with `--spring.config.additional-location=...`.
 `PORT`, `YT_DLP`, `FFMPEG`, and `FFPROBE` remain supported. `server.port`
 takes precedence over `PORT`. The default data directory when running from the
-repository root is `.data`.
+repository root is `.data`. Relative data directories are resolved against the
+working directory; component storage directories are created as needed.
 
 `spring.servlet.multipart.max-file-size` must allow at least 250 MiB and
 `spring.servlet.multipart.max-request-size` at least 251 MiB; application imports
@@ -230,8 +231,10 @@ A browser refresh reconnects to job status. A backend restart interrupts an
 unfinished job; it does not automatically retry potentially completed remote
 uploads. **Check the Tonie's chapters before retrying an upload/commit error.**
 
-Metadata lives in `records/audio` and jobs in `records/jobs`, with one JSON file
-per item. Artwork is encoded in the corresponding audio record. Updates replace
+Metadata lives in `records/audio` and jobs in `jobs`, with one JSON file
+per item. Missing storage directories are created on demand. If audio metadata
+is missing, existing MP3s without records are moved to `recovery` on startup.
+Artwork is encoded in the corresponding audio record. Updates replace
 individual records atomically. Partial working files are cleaned at startup. An MP3 left without a metadata record
 after a crash is preserved in the data directory's `recovery` folder and can be
 imported again. Startup reports a missing indexed MP3 instead of silently dropping

@@ -3,8 +3,7 @@ package io.github.teggr.storybook.web;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
-
-import io.github.teggr.storybook.jobs.Jobs;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;

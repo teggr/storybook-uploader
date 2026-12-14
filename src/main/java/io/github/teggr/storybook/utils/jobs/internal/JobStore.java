@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.jobs.internal;
+package io.github.teggr.storybook.utils.jobs.internal;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
@@ -11,29 +11,21 @@ import java.util.*;
 
 import org.springframework.stereotype.Component;
 
-import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.utils.Values;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 
 @Component
-public class JobStore {
+class JobStore {
 
     record StoredJob(long order, Map<String, Object> job) {}
 
     private final Path jobs;
     private final ObjectMapper mapper;
 
-    public JobStore(StorybookProperties properties, ObjectMapper mapper) throws IOException {
+    public JobStore(FileStorage storage, ObjectMapper mapper) throws IOException {
         this.mapper = mapper;
-        Path records = properties.dataDirectory().resolve("records");
-        jobs = records.resolve("jobs");
         try {
-            if (Files.exists(records)) {
-                if ( !Files.isDirectory(jobs))
-                    throw new IOException("The records directory is incomplete: " + records);
-            } else {
-                
-                Files.createDirectories(jobs);
-            }
+            jobs = storage.resolve(Path.of("jobs").toString());
         } catch (IOException e) {
             throw new Failure(e);
         }

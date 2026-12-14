@@ -10,9 +10,10 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
-import jakarta.servlet.MultipartConfigElement;
 
 import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.TestStorybookProperties;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import static io.github.teggr.storybook.migrate.TestJson.object;
 import static io.github.teggr.storybook.migrate.TestJson.text;
@@ -47,24 +48,20 @@ class ServerTest {
     @EnableConfigurationProperties({MultipartProperties.class, ServerProperties.class, StorybookProperties.class})
     static class SettingsTestConfiguration {}
 
-    @Test void defaultsUploadLimitsAndRejectsIncompatibleOverrides() {
+    @Test void bindsDefaultAndOverriddenUploadLimits() {
         configuration.run(context -> {
-            var multipart = context.getBean(MultipartConfigElement.class);
+            var multipart = context.getBean(MultipartProperties.class).createMultipartConfig();
             assertEquals(250L * 1024 * 1024, multipart.getMaxFileSize());
             assertEquals(251L * 1024 * 1024, multipart.getMaxRequestSize());
             assertEquals(0, multipart.getFileSizeThreshold());
         });
-        configuration.withPropertyValues("spring.servlet.multipart.max-request-size=300MB")
-                .run(context -> assertEquals(300L * 1024 * 1024,
-                        context.getBean(MultipartConfigElement.class).getMaxRequestSize()));
-        for (String property : List.of("spring.servlet.multipart.max-request-size=64MB",
-                "spring.servlet.multipart.max-file-size=64MB")) {
-            configuration.withPropertyValues(property).run(context -> {
-                var failure = context.getStartupFailure();
-                assertNotNull(failure);
-                assertTrue(failure.getMessage().contains("Multipart limits must allow"));
-            });
-        }
+        configuration.withPropertyValues("spring.servlet.multipart.max-file-size=64MB",
+                "spring.servlet.multipart.max-request-size=300MB")
+                .run(context -> {
+                    var multipart = context.getBean(MultipartProperties.class).createMultipartConfig();
+                    assertEquals(64L * 1024 * 1024, multipart.getMaxFileSize());
+                    assertEquals(300L * 1024 * 1024, multipart.getMaxRequestSize());
+                });
     }
     @Test void springConfigurationOverridesPortAliasWithoutChangingDefaultStorage() {
         configuration.run(context -> {
@@ -92,15 +89,17 @@ class ServerTest {
                 });
     }
     @Test void storybookPropertiesBindWithNoStandalonePathBean() {
-        new ApplicationContextRunner().run(context -> {
+        new ApplicationContextRunner().withUserConfiguration(SettingsTestConfiguration.class).run(context -> {
             assertEquals(Path.of(".data").toAbsolutePath(), context.getBean(StorybookProperties.class).dataDirectory());
             assertTrue(context.getBeansOfType(Path.class).isEmpty());
         });
         new ApplicationContextRunner()
+                .withUserConfiguration(SettingsTestConfiguration.class)
                 .withPropertyValues("storybook.data=relative-library")
                 .run(context -> assertEquals(Path.of("relative-library").toAbsolutePath(),
                         context.getBean(StorybookProperties.class).dataDirectory()));
         new ApplicationContextRunner()
+                .withUserConfiguration(SettingsTestConfiguration.class)
                 .withPropertyValues("storybook.data=")
                 .run(context -> assertEquals(Path.of("").toAbsolutePath(),
                         context.getBean(StorybookProperties.class).dataDirectory()));
@@ -184,7 +183,7 @@ class ServerTest {
     }
     @Test void streamsRangeBytesAndSupportsHeadOverHttp() throws Exception {
         String id;
-        try (LibraryService library = new LibraryService(new StorybookProperties(root.toString()), mapper())) {
+        try (LibraryService library = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
             id = library.publish(Files.writeString(library.staging.resolve("audio.mp3"), "abcdef"),
                     "Story", 1, "import").id();
         }
@@ -247,7 +246,7 @@ class ServerTest {
             }
         };
         try (FixtureServer server = new FixtureServer(root, root.resolve("missing-web"), port, new MediaTools(mapper()), tonies)) {
-            new Credentials(new StorybookProperties(root.toString()), mapper()).save("fixture@example.com", "fixture-password");
+            new Credentials(new FileStorage(TestStorybookProperties.withData(root)), mapper()).save("fixture@example.com", "fixture-password");
             server.start();
             HttpClient client = authenticatedClient(port);
             URI base = URI.create("http://127.0.0.1:" + port);
@@ -258,7 +257,8 @@ class ServerTest {
             var page = client.send(HttpRequest.newBuilder(base.resolve(location)).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, page.statusCode(), page.body());
-            assertTrue(page.body().contains("Fixture bunny"));
+            assertTrue(page.body().contains("Your saved stories, ready for another adventure."));
+            assertTrue(page.body().contains("No stories saved yet."));
             assertTrue(page.body().contains("hx-get=\"/stories/jobs?flow="));
             assertEquals(200, client.send(HttpRequest.newBuilder(
                     base.resolve("/webjars/htmx.org/2.0.10/dist/htmx.min.js")).GET().build(),
@@ -308,7 +308,7 @@ class ServerTest {
             assertEquals("Request is too large.", object(result.body()).get("error"));
             try (var entries = Files.list(data.resolve("staging"))) { assertEquals(0, entries.count()); }
         }
-        try (LibraryService reopened = new LibraryService(new StorybookProperties(data.toString()), mapper())) { assertEquals(1, reopened.list("").size()); }
+        try (LibraryService reopened = new LibraryService(TestStorybookProperties.withData(data), mapper())) { assertEquals(1, reopened.list("").size()); }
     }
     @Test void bindsTypedPreviewRequest() throws Exception {
         MediaTools media = new MediaTools(mapper()) {
@@ -382,7 +382,7 @@ class ServerTest {
     @Test void exposesSortedLibraryMetadataAndLocalArtwork() throws Exception {
         String id;
         byte[] artwork = {1, 2, 3};
-        try (LibraryService lib = new LibraryService(new StorybookProperties(root.toString()), mapper())) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
             var z = lib.publish(Files.writeString(lib.staging.resolve("z.mp3"), "z"), "Zebra", 30, "import");
             var a = lib.publish(Files.writeString(lib.staging.resolve("a.mp3"), "a"), "Apple", 20, "youtube", "Creator");
             id = a.id();

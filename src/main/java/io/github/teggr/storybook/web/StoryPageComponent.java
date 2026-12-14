@@ -29,22 +29,25 @@ public class StoryPageComponent implements HtmlComponent {
         String title = switch (page.tab()) {
             case "tonies" -> "Creative Tonies";
             case "library" -> "Your library";
+            case "import" -> "Import an MP3";
             case "youtube" -> "Add from YouTube";
             default -> "Welcome to storybook";
         };
         String subtitle = switch (page.tab()) {
             case "tonies" -> "Choose a character, then make their next story.";
             case "library" -> "Your saved stories, ready for another adventure.";
-            case "youtube" -> "Preview the video first, then save it for storytime.";
+            case "import" -> "Add an MP3 to your library.";
+            case "youtube" -> "Preview a video, then save it to your library.";
             default -> "Connect your Tonie account to get started.";
         };
+        String message = context.find("message", String.class).orElse("");
         DomContent content = switch (page.tab()) {
             case "tonies" -> tonies(page);
             case "library" -> library(page);
+            case "import" -> importPage(page, !message.isEmpty());
             case "youtube" -> youtube(page);
             default -> account(page);
         };
-        String message = context.find("message", String.class).orElse("");
         return each(document(), html(
                 head(meta().withCharset("utf-8"),
                         meta().withName("viewport").withContent("width=device-width, initial-scale=1, viewport-fit=cover"),
@@ -58,13 +61,14 @@ public class StoryPageComponent implements HtmlComponent {
                         script().withSrc("/webjars/htmx.org/2.0.10/dist/htmx.min.js").attr("defer", ""),
                         script().withSrc("/assets/storybook.js").attr("defer", "")),
                 body(header(a("storybook").withClass("brand").withHref("/stories"),
-                                nav(linkTo(page, "tonies", "Tonies"), linkTo(page, "library", "Library"),
-                                        linkTo(page, "youtube", "YouTube"),
+                                nav(linkTo(page, "library", "Library"), linkTo(page, "tonies", "Tonies"),
+                                        linkTo(page, "import", "Import MP3"), linkTo(page, "youtube", "YouTube"),
                                         form(hidden(page.csrf().getParameterName(), page.csrf().getToken()),
                                                 button("Sign out").withType("submit"))
                                                 .withMethod("post").withAction("/logout").withClass("inline-form"))),
                         main(h1(title), p(subtitle).withClass("subtitle"),
-                                iff(!message.isEmpty(), p(message).attr("role", "status").withClass("body")),
+                                iff(!message.isEmpty() && !"import".equals(page.tab()),
+                                        p(message).attr("role", "status").withClass("body")),
                                 iff(!page.notice().isEmpty(), p(page.notice()).attr("role", "alert").withClass("notice")),
                                 StoryJobsComponent.renderPanel(new StoryController.JobPanel(page.tab(), page.flow(),
                                         page.csrf(), page.jobs())),
@@ -95,32 +99,27 @@ public class StoryPageComponent implements HtmlComponent {
                                 .withValue(p.preview() == null ? "" : p.preview().url()).isRequired(),
                         button("Preview video").withClass("primary").withType("submit")).withId("preview-form"),
                 p().withId("preview-notice").attr("role", "status").attr("aria-live", "polite").withClass("notice"),
-                p("Preview a video to check its title, channel and duration.").withClass("body")).withClass("card");
+                        p("Preview a video to check its title, channel and duration, then save it to your library.")
+                                .withClass("body")).withClass("card");
         MediaTools.Preview preview = p.preview();
         if (preview != null) {
             left.with(div(img().withSrc("/stories/media/thumbnail?id=" + preview.id()).withAlt("Video preview")
                             .withClass("video-artwork"),
                     h3(preview.title()), p(preview.creator() + " | " + duration(preview.duration())).withClass("body"),
                     div(action(p, "download", button("Save to library").withType("submit").withCondDisabled(p.busy()))
-                                    .withClass("inline-form"),
-                            a("Choose a Tonie").withHref(url(p, "tonies")).withClass("button primary")).withClass("actions"))
+                                            .withClass("inline-form")).withClass("actions"))
                     .withId("video-selection"));
         }
         return div(left, div(h2("A little more magic"),
-                p("Your audio stays in your library, ready to use again.").withClass("body"),
+                        p("Videos are imported into your library first.").withClass("body"),
                 p("1. Paste a video link").withClass("body"), p("2. Check the preview").withClass("body"),
-                p("3. Save or add to a Tonie").withClass("body")).withClass("card")).withClass("columns");
+                        p("3. Save it to your library").withClass("body"),
+                        p("When it is ready, go to your library or import another video.").withClass("body"))
+                        .withClass("card")).withClass("columns");
     }
 
     private DomContent library(StoryController.Page p) {
-        var filters = div(
-                action(p, "import",
-                        label("Import an MP3 (up to 250 MiB)").withFor("mp3"),
-                        input().withId("mp3").withName("file").withType("file").withAccept(".mp3,audio/mpeg").isRequired(),
-                        button("Import an MP3").withType("submit").withClass("primary").withCondDisabled(p.busy()),
-                        p().withId("import-status").attr("role", "status").attr("aria-live", "polite"))
-                        .withId("import-form").attr("enctype", "multipart/form-data"),
-                form(hidden("flow", p.flow().id),
+        var filters = form(hidden("flow", p.flow().id),
                         div(div(label("Search your saved stories").withFor("search"),
                                         input().withId("search").withName("q").withValue(p.query()).attr("maxlength", "200")),
                                 div(label("Sort stories").withFor("sort"),
@@ -128,11 +127,19 @@ public class StoryPageComponent implements HtmlComponent {
                                                 option("Title").withValue("title").withCondSelected("title".equals(p.sort())))
                                                 .withId("sort").withName("sort"))).withClass("columns"),
                         button("Search library").withType("submit"))
-                        .withMethod("get").withAction("/stories/library")).withClass("card");
+                        .withMethod("get").withAction("/stories/library").withClass("card");
         var items = div();
-        if (p.audioItems().isEmpty()) items.with(p(p.query().isBlank()
-                ? "No stories saved yet. Import an MP3, or add a YouTube story."
-                : "No stories match your search.").withClass("body"));
+        if (p.audioItems().isEmpty()) {
+            if (p.query().isBlank()) {
+                items.with(div(p("No stories saved yet. Import an MP3 or bring one in from YouTube.")
+                                .withClass("body"),
+                        div(a("Import MP3").withHref(url(p, "import")).withClass("button primary"),
+                                a("Import from YouTube").withHref(url(p, "youtube")).withClass("button"))
+                                .withClass("actions")).withClass("card"));
+            } else {
+                items.with(p("No stories match your search.").withClass("body"));
+            }
+        }
         for (Audio item : p.audioItems()) {
             var artwork = item.artwork()
                     ? img().withSrc("/stories/media/artwork/" + item.id()).withAlt("").withClass("artwork")
@@ -152,6 +159,23 @@ public class StoryPageComponent implements HtmlComponent {
             items.with(div(summary, controls).withClass("card row"));
         }
         return each(filters, items);
+    }
+
+    private DomContent importPage(StoryController.Page p, boolean imported) {
+        if (imported) {
+            return div(h2("MP3 saved to your library."),
+                    p("Your story is ready.").withClass("body"),
+                    div(a("Go to library").withHref(url(p, "library")).withClass("button primary"),
+                            a("Import another").withHref(url(p, "import")).withClass("button"))
+                            .withClass("actions")).withClass("card");
+        }
+        return action(p, "import",
+                label("Choose an MP3 (up to 250 MiB)").withFor("mp3"),
+                input().withId("mp3").withName("file").withType("file")
+                        .withAccept(".mp3,audio/mpeg").isRequired(),
+                button("Import MP3").withType("submit").withClass("primary").withCondDisabled(p.busy()),
+                p().withId("import-status").attr("role", "status").attr("aria-live", "polite"))
+                .withId("import-form").attr("enctype", "multipart/form-data").withClass("card");
     }
 
     private DomContent tonies(StoryController.Page p) {
@@ -253,7 +277,11 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private static DomContent linkTo(StoryController.Page p, String tab, String label) {
-        return a(label).withHref(url(p, tab)).withClass(tab.equals(p.tab()) ? "active" : "");
+        boolean current = tab.equals(p.tab());
+        boolean account = "tonies".equals(tab) && "account".equals(p.tab());
+        var link = a(label).withHref(url(p, tab)).withClass(current || account ? "active" : "");
+        if (current || account) link.attr("aria-current", current ? "page" : "location");
+        return link;
     }
 
     private static String url(StoryController.Page page, String tab) {

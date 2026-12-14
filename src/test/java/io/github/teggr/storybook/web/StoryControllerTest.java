@@ -23,11 +23,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.test.web.servlet.MockMvc;
 
-import io.github.teggr.storybook.jobs.Jobs;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -112,16 +112,78 @@ class StoryControllerTest {
     }
 
     @Test
+    void navigationHighlightsTheCurrentViewAndTonieAccount() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        String flow = flow(session);
+        for (String tab : List.of("library", "tonies", "import", "youtube", "account")) {
+            var response = mvc.perform(get("/stories/" + tab).param("flow", flow).session(session))
+                    .andReturn().getResponse();
+            assertEquals(200, response.getStatus(), tab);
+            String page = response.getContentAsString();
+            String nav = page.substring(page.indexOf("<nav>"), page.indexOf("</nav>"));
+            assertTrue(nav.indexOf("/stories/library?") < nav.indexOf("/stories/tonies?"), tab);
+            assertTrue(nav.indexOf("/stories/tonies?") < nav.indexOf("/stories/import?"), tab);
+            String active = "account".equals(tab) ? "tonies" : tab;
+            assertTrue(nav.contains("href=\"/stories/" + active + "?flow=" + flow + "\" class=\"active\""), tab);
+            assertTrue(nav.contains("aria-current=\"" + ("account".equals(tab) ? "location" : "page") + "\""), tab);
+        }
+    }
+
+    @Test
     void importsAndDeletesThroughForms() throws Exception {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
+        String emptyLibrary = mvc.perform(get("/stories/library").param("flow", flow).session(session))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(emptyLibrary.contains("No stories saved yet"));
+        assertTrue(emptyLibrary.contains("/stories/import?flow=" + flow));
+        assertTrue(emptyLibrary.contains("/stories/youtube?flow=" + flow));
+        assertTrue(emptyLibrary.contains("Import from YouTube"));
+        assertFalse(emptyLibrary.contains("id=\"import-form\""));
+
+        String importPage = mvc.perform(get("/stories/import").param("flow", flow).session(session))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(importPage.contains("id=\"import-form\""));
+
         MockMultipartFile file = new MockMultipartFile("file", "Imported.mp3", "audio/mpeg", new byte[] {1, 2, 3});
-        assertEquals(302, mvc.perform(multipart("/stories/import").file(file).param("flow", flow)
-                .session(session).with(csrf())).andReturn().getResponse().getStatus());
+        var importResponse = mvc.perform(multipart("/stories/import").file(file).param("flow", flow)
+                .session(session).with(csrf())).andReturn().getResponse();
+        assertEquals(302, importResponse.getStatus());
+        assertTrue(importResponse.getRedirectedUrl().contains("/stories/import?flow="));
+        assertTrue(importResponse.getRedirectedUrl().contains("imported=true"));
+        String xhrCompletion = mvc.perform(get(importResponse.getRedirectedUrl())
+                        .header("X-Requested-With", "XMLHttpRequest").session(session))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(xhrCompletion.contains("Go to library"));
+        String completion = mvc.perform(get(importResponse.getRedirectedUrl()).session(session))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(completion.contains("Go to library"));
+        assertTrue(completion.contains("Import another"));
+        assertFalse(completion.contains("id=\"import-form\""));
+        String anotherImport = mvc.perform(get("/stories/import").param("flow", flow).session(session))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(anotherImport.contains("id=\"import-form\""));
+
         Audio imported = library.list("Imported").get(0);
         assertEquals(302, mvc.perform(post("/stories/delete-audio").param("flow", flow).param("audio", imported.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
         assertTrue(library.list("Imported").isEmpty());
+    }
+
+    @Test
+    void libraryAndYoutubeAreAvailableWithoutTonieCredentials() throws Exception {
+        Files.deleteIfExists(ROOT.resolve("tonie-credentials.json"));
+        MockHttpSession session = new MockHttpSession();
+        String flow = flow(session);
+
+        assertEquals(200, mvc.perform(get("/stories/library").param("flow", flow).session(session))
+                .andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(get("/stories/youtube").param("flow", flow).session(session))
+                .andReturn().getResponse().getStatus());
+        var toniesPage = mvc.perform(get("/stories/tonies").param("flow", flow).session(session))
+                .andReturn().getResponse();
+        assertEquals(302, toniesPage.getStatus());
+        assertTrue(toniesPage.getRedirectedUrl().contains("/stories/account?flow="));
     }
 
     @Test
@@ -163,6 +225,9 @@ class StoryControllerTest {
         String secondPage = mvc.perform(get("/stories/youtube").param("flow", second).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(firstPage.contains("Fixture video"));
+        assertTrue(firstPage.contains("Videos are imported into your library first."));
+        assertFalse(firstPage.contains("Choose a Tonie"));
+        assertTrue(firstPage.contains("Save to library"));
         assertFalse(secondPage.contains("Fixture video"));
         assertEquals(302, mvc.perform(post("/stories/download").param("flow", first).session(session).with(csrf()))
                 .andReturn().getResponse().getStatus());
@@ -174,7 +239,55 @@ class StoryControllerTest {
                 .header("HX-Request", "true").session(session)).andReturn().getResponse();
         assertEquals(200, panel.getStatus());
         assertTrue(panel.getContentAsString().contains("Fixture video"));
+        assertTrue(panel.getContentAsString().contains("Go to library"));
+        assertTrue(panel.getContentAsString().contains("Next video"));
         assertFalse(panel.getContentAsString().contains("<html"));
+        var next = mvc.perform(post("/stories/next-video").param("flow", first)
+                .session(session).with(csrf())).andReturn().getResponse();
+        assertEquals(302, next.getStatus());
+        String nextPage = mvc.perform(get("/stories/youtube").param("flow", first).session(session))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(nextPage.contains("id=\"video-selection\""));
+        assertFalse(nextPage.contains("Fixture video"));
+    }
+
+    @Test
+    void failedYoutubeImportCanRetryTheSamePreview() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        String flow = flow(session);
+        String url = "https://youtu.be/abcdefghijk";
+        when(media.preview(url)).thenReturn(new MediaTools.Preview("abcdefghijk", url, "Retry fixture video", "", 30));
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        when(media.download(any(), any(), any())).thenAnswer(invocation -> {
+            if (attempts.getAndIncrement() == 0) throw new IOException("Fixture download failed");
+            Path dir = invocation.getArgument(1);
+            return Files.write(dir.resolve("audio.mp3"), new byte[] {1, 2, 3});
+        });
+        when(media.thumbnail(anyString())).thenReturn(new byte[] {1, 2, 3});
+
+        assertEquals(302, mvc.perform(post("/stories/preview").param("flow", flow).param("url", url)
+                .session(session).with(csrf())).andReturn().getResponse().getStatus());
+        assertEquals(302, mvc.perform(post("/stories/download").param("flow", flow)
+                .session(session).with(csrf())).andReturn().getResponse().getStatus());
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (jobs.busy() && System.nanoTime() < deadline) Thread.sleep(20);
+        assertFalse(jobs.busy());
+
+        String failedPanel = mvc.perform(get("/stories/jobs").param("flow", flow).param("tab", "youtube")
+                .header("HX-Request", "true").session(session)).andReturn().getResponse().getContentAsString();
+        assertTrue(failedPanel.contains("Retry"));
+        assertTrue(failedPanel.contains("Fixture download failed"));
+        assertEquals(302, mvc.perform(post("/stories/download").param("flow", flow)
+                .session(session).with(csrf())).andReturn().getResponse().getStatus());
+        deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (jobs.busy() && System.nanoTime() < deadline) Thread.sleep(20);
+        assertFalse(jobs.busy());
+        assertEquals(2, attempts.get());
+        assertEquals(1, library.list("Retry fixture video").size());
+        String completedPanel = mvc.perform(get("/stories/jobs").param("flow", flow).param("tab", "youtube")
+                .header("HX-Request", "true").session(session)).andReturn().getResponse().getContentAsString();
+        assertTrue(completedPanel.contains("Go to library"));
+        assertTrue(completedPanel.contains("Next video"));
     }
 
     @Test
@@ -234,6 +347,7 @@ class StoryControllerTest {
     private String flow(MockHttpSession session) throws Exception {
         String location = mvc.perform(get("/stories").session(session)).andReturn().getResponse().getRedirectedUrl();
         assertNotNull(location);
+        assertTrue(location.startsWith("/stories/library?flow="));
         return location.substring(location.indexOf("flow=") + 5);
     }
 

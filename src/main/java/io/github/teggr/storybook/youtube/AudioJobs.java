@@ -1,13 +1,13 @@
 package io.github.teggr.storybook.youtube;
 
-import io.github.teggr.storybook.jobs.Job;
-import io.github.teggr.storybook.jobs.JobRecovery;
-import io.github.teggr.storybook.jobs.JobRequest;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.internal.FileStore;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.utils.Values;
+import io.github.teggr.storybook.utils.jobs.Job;
+import io.github.teggr.storybook.utils.jobs.JobRecovery;
+import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 import java.io.IOException;

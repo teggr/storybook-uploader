@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.jobs;
+package io.github.teggr.storybook.utils.jobs;
 
 import java.util.List;
 import java.util.Map;

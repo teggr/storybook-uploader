@@ -1,10 +1,10 @@
-package io.github.teggr.storybook.jobs.internal;
+package io.github.teggr.storybook.utils.jobs.internal;
 
-import io.github.teggr.storybook.jobs.Job;
-import io.github.teggr.storybook.jobs.JobRecovery;
-import io.github.teggr.storybook.jobs.Jobs;
-import io.github.teggr.storybook.jobs.Protocol;
 import io.github.teggr.storybook.utils.Values;
+import io.github.teggr.storybook.utils.jobs.Job;
+import io.github.teggr.storybook.utils.jobs.JobRecovery;
+import io.github.teggr.storybook.utils.jobs.Jobs;
+import io.github.teggr.storybook.utils.jobs.Protocol;
 import io.github.teggr.storybook.utils.problems.Problem;
 
 import java.time.Instant;

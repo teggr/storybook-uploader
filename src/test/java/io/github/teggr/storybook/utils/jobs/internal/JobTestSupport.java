@@ -1,6 +1,9 @@
-package io.github.teggr.storybook.jobs.internal;
+package io.github.teggr.storybook.utils.jobs.internal;
 
-import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.TestStorybookProperties;
+import io.github.teggr.storybook.utils.jobs.internal.JobStore;
+import io.github.teggr.storybook.utils.jobs.internal.JobsService;
+import io.github.teggr.storybook.utils.storage.FileStorage;
 
 import static io.github.teggr.storybook.migrate.TestJson.mapper;
 
@@ -16,7 +19,7 @@ public final class JobTestSupport implements AutoCloseable {
     private final JobsService jobs;
 
     public JobTestSupport(LibraryService library) throws Exception {
-        store = new JobStore(new StorybookProperties(library.root.toString()), mapper());
+        store = new JobStore(new FileStorage(TestStorybookProperties.withData(library.root)), mapper());
         jobs = new JobsService(store, new AudioJobs(library, new MediaTools(mapper()), new TonieService()));
     }
 

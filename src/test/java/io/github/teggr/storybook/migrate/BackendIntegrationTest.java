@@ -1,6 +1,6 @@
 package io.github.teggr.storybook.migrate;
 
-import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.TestStorybookProperties;
 
 import static io.github.teggr.storybook.migrate.TestJson.mapper;
 
@@ -17,9 +17,10 @@ import org.springframework.test.context.TestContext;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.security.test.context.support.WithMockUser;
 
-import io.github.teggr.storybook.jobs.JobRequest;
-import io.github.teggr.storybook.jobs.Jobs;
 import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.utils.jobs.JobRequest;
+import io.github.teggr.storybook.utils.jobs.Jobs;
+
 import static io.github.teggr.storybook.migrate.TestJson.object;
 import static io.github.teggr.storybook.migrate.TestJson.text;
 import io.github.teggr.storybook.youtube.media.MediaTools;
@@ -60,7 +61,7 @@ class BackendIntegrationTest {
         @Override public int getOrder() { return 1000; }
         @Override public void afterTestClass(TestContext context) throws Exception {
             try {
-                try (LibraryService reopened = new LibraryService(new StorybookProperties(root.resolve("data").toString()), mapper())) {
+                try (LibraryService reopened = new LibraryService(TestStorybookProperties.withData(root.resolve("data")), mapper())) {
                     assertNotNull(reopened.list(""));
                 }
             } finally {

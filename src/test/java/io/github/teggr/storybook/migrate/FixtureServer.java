@@ -6,10 +6,12 @@ import java.util.HashMap;
 import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
@@ -20,6 +22,7 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.web.ConfigController;
 import io.github.teggr.storybook.web.Errors;
 import io.github.teggr.storybook.web.JobsController;
@@ -131,8 +134,12 @@ final class FixtureServer implements AutoCloseable {
 
     @TestConfiguration
     @EnableAutoConfiguration
-    @ComponentScan(basePackages = {"io.github.teggr.storybook.jobs",
-            "io.github.teggr.storybook.library", "io.github.teggr.storybook.youtube"})
+    @EnableConfigurationProperties(StorybookProperties.class)
+    @ComponentScan(basePackages = {"io.github.teggr.storybook.utils.jobs",
+            "io.github.teggr.storybook.utils.storage", "io.github.teggr.storybook.library",
+            "io.github.teggr.storybook.tonie", "io.github.teggr.storybook.youtube"},
+            excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE,
+                    classes = {MediaTools.class, TonieService.class}))
     @Import({RequestBodies.class,
             SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
