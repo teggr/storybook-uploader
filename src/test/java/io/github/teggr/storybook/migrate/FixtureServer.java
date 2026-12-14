@@ -24,18 +24,17 @@ import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.web.Errors;
-import io.github.teggr.storybook.web.LibraryController;
-import io.github.teggr.storybook.web.LoginComponent;
-import io.github.teggr.storybook.web.LoginController;
-import io.github.teggr.storybook.web.LogoutComponent;
-import io.github.teggr.storybook.web.RequestBodies;
-import io.github.teggr.storybook.web.SecurityConfiguration;
 import io.github.teggr.storybook.web.StoryController;
 import io.github.teggr.storybook.web.StoryJobsComponent;
 import io.github.teggr.storybook.web.StoryPageComponent;
-import io.github.teggr.storybook.web.WebConfiguration;
-import io.github.teggr.storybook.web.WebController;
-import io.github.teggr.storybook.web.YouTubeController;
+import io.github.teggr.storybook.web.HomeController;
+import io.github.teggr.storybook.web.config.WebConfiguration;
+import io.github.teggr.storybook.web.library.LibraryController;
+import io.github.teggr.storybook.web.security.LoginComponent;
+import io.github.teggr.storybook.web.security.LoginController;
+import io.github.teggr.storybook.web.security.LogoutComponent;
+import io.github.teggr.storybook.web.security.SecurityConfiguration;
+import io.github.teggr.storybook.web.youtube.YouTubeController;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.utils.jobs.Jobs;
@@ -144,11 +143,10 @@ final class FixtureServer implements AutoCloseable {
             "io.github.teggr.storybook.tonie", "io.github.teggr.storybook.youtube"},
             excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE,
                     classes = {MediaTools.class, TonieService.class}))
-    @Import({RequestBodies.class,
-            SecurityConfiguration.class, WebConfiguration.class, Errors.class,
+    @Import({SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
             StoryController.class, StoryPageComponent.class, StoryJobsComponent.class,
             YouTubeController.class,
-            LibraryController.class, WebController.class})
+            LibraryController.class, HomeController.class})
     static class FixtureConfiguration {}
 }

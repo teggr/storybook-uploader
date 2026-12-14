@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.web;
+package io.github.teggr.storybook.web.youtube;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,7 +19,7 @@ public class YouTubeController {
     }
 
     @PostMapping("/api/preview")
-    public PreviewView preview(@Valid @RequestBody Requests.Preview request) throws Exception {
+    public PreviewView preview(@Valid @RequestBody Preview request) throws Exception {
         return media.preview(request.url()).view();
     }
 

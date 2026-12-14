@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.web;
+package io.github.teggr.storybook.web.security;
 
 import io.github.teggr.j2html.toolkit.templates.HtmlComponent;
 import io.github.teggr.j2html.toolkit.templates.HtmlTemplate;

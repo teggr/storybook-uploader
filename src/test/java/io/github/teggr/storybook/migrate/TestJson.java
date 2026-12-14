@@ -1,7 +1,8 @@
 package io.github.teggr.storybook.migrate;
 
 import io.github.teggr.storybook.utils.Values;
-import io.github.teggr.storybook.web.WebConfiguration;
+import io.github.teggr.storybook.web.config.WebConfiguration;
+
 import java.util.Map;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;

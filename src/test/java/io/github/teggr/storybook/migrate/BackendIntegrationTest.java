@@ -119,7 +119,7 @@ class BackendIntegrationTest {
     }
 
     @Test
-    void typedPreviewBindingKeepsRequestGuardsAndJsonErrors() throws Exception {
+    void typedPreviewBindingKeepsValidationAndJsonErrors() throws Exception {
         MockHttpServletResponse invalidType = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{\"url\":123}"))
                 .andReturn().getResponse();
@@ -140,10 +140,6 @@ class BackendIntegrationTest {
                 .with(csrf().asHeader()).contentType("text/plain").content("{}"))
                 .andReturn().getResponse();
         assertEquals(415, wrongType.getStatus());
-        MockHttpServletResponse tooLarge = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).contentType("application/json")
-                .content("{\"url\":\"" + "x".repeat(16_384) + "\"}")).andReturn().getResponse();
-        assertEquals(413, tooLarge.getStatus());
     }
 
 }

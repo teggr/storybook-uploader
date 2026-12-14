@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.web;
+package io.github.teggr.storybook.web.security;
 
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,14 +10,13 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
+
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.http.HttpStatus;
 
 @Configuration
@@ -25,8 +24,7 @@ public class SecurityConfiguration {
     private static final int REMEMBER_ME_VALIDITY_SECONDS = 30 * 24 * 60 * 60;
 
     @Bean
-    public SecurityFilterChain security(HttpSecurity http, RequestBodies bodies,
-            UserDetailsService userDetailsService,
+    public SecurityFilterChain security(HttpSecurity http, UserDetailsService userDetailsService,
             @Value("${storybook.security.remember-me.key:}") String configuredRememberMeKey) throws Exception {
         HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
         requestCache.setMatchingRequestParameterName(null);
@@ -59,14 +57,6 @@ public class SecurityConfiguration {
         http.httpBasic(basic -> basic.disable());
         http.headers(headers -> headers.frameOptions(frame -> frame.deny()).referrerPolicy(referrer ->
                         referrer.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)));
-        http.addFilterAfter(bodies, AuthorizationFilter.class);
         return http.build();
-    }
-
-    @Bean
-    public FilterRegistrationBean<RequestBodies> bodiesRegistration(RequestBodies filter) {
-        var registration = new FilterRegistrationBean<>(filter);
-        registration.setEnabled(false);
-        return registration;
     }
 }

@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.web;
+package io.github.teggr.storybook.web.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.web.csrf.CsrfToken;

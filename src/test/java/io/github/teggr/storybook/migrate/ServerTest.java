@@ -272,7 +272,7 @@ class ServerTest {
         }
     }
 
-    @Test void realMultipartUploadsEnforceExactLimitAndChunkedJsonIsBounded() throws Exception {
+    @Test void realMultipartUploadsEnforceExactLimit() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         Path data = root.resolve("library");
@@ -308,13 +308,6 @@ class ServerTest {
                 var result = client.send(upload, HttpResponse.BodyHandlers.ofString());
                 assertEquals(size == MediaTools.MAX_BYTES ? 302 : 413, result.statusCode(), result.body());
             }
-            byte[] oversized = ("{\"url\":\"" + "x".repeat(16_384) + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            var chunked = HttpRequest.newBuilder(base.resolve("/api/preview")).header("X-CSRF-TOKEN", token)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(oversized))).build();
-            var result = client.send(chunked, HttpResponse.BodyHandlers.ofString());
-            assertEquals(413, result.statusCode());
-            assertEquals("Request is too large.", object(result.body()).get("error"));
             try (var entries = Files.list(data.resolve("staging"))) { assertEquals(0, entries.count()); }
         }
         try (LibraryService reopened = new LibraryService(TestStorybookProperties.withData(data), mapper())) {

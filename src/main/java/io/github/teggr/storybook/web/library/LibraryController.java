@@ -1,4 +1,4 @@
-package io.github.teggr.storybook.web;
+package io.github.teggr.storybook.web.library;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
