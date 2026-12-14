@@ -1,7 +1,5 @@
 package io.github.teggr.storybook.web;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
@@ -25,7 +23,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public final class RequestBodies extends OncePerRequestFilter {
     private static final Set<String> JSON_ROUTES = Set.of(
-            "/api/preview", "/api/tonies/delete-chapter", "/api/jobs");
+            "/api/preview", "/api/tonies/delete-chapter");
     private final Jobs jobs;
     private final ObjectMapper mapper;
 
@@ -48,17 +46,6 @@ public final class RequestBodies extends OncePerRequestFilter {
                 byte[] bytes = request.getInputStream().readNBytes(16_385);
                 if (bytes.length > 16_384) throw new Problem(413, "Request is too large.");
                 request = new BufferedRequest(request, bytes);
-                if ("/api/jobs".equals(path)) {
-                    synchronized (jobs) {
-                        if (jobs.busy()) {
-                            try {
-                                if (mapper.readValue(bytes, new TypeReference<java.util.Map<String, Object>>() {}) == null)
-                                    throw new Problem(400, "Malformed JSON request.");
-                            } catch (JacksonException error) { throw new Problem(400, "Malformed JSON request."); }
-                            throw new Problem(409, "Another audio job is active. Wait for it to finish.");
-                        }
-                    }
-                }
             }
             chain.doFilter(request, response);
         } catch (Problem error) {

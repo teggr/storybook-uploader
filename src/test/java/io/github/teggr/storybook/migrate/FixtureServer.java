@@ -24,7 +24,6 @@ import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.web.Errors;
-import io.github.teggr.storybook.web.JobsController;
 import io.github.teggr.storybook.web.LibraryController;
 import io.github.teggr.storybook.web.LoginComponent;
 import io.github.teggr.storybook.web.LoginController;
@@ -39,6 +38,9 @@ import io.github.teggr.storybook.web.WebConfiguration;
 import io.github.teggr.storybook.web.WebController;
 import io.github.teggr.storybook.web.YouTubeController;
 import io.github.teggr.storybook.youtube.media.MediaTools;
+import io.github.teggr.storybook.utils.jobs.JobRequest;
+import io.github.teggr.storybook.utils.jobs.Jobs;
+import io.github.teggr.storybook.youtube.AudioJobs;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -117,6 +119,10 @@ final class FixtureServer implements AutoCloseable {
         return new Response(result.getResponse());
     }
 
+    void startJob(JobRequest request) throws Exception {
+        context.getBean(Jobs.class).start(context.getBean(AudioJobs.class).create(request));
+    }
+
     public void close() { context.close(); }
 
     record Request(String method, String target, Map<String, String> headers, byte[] body) {
@@ -144,6 +150,6 @@ final class FixtureServer implements AutoCloseable {
             LoginController.class, LoginComponent.class, LogoutComponent.class,
             StoryController.class, StoryPageComponent.class, StoryJobsComponent.class,
             YouTubeController.class, TonieController.class,
-            JobsController.class, LibraryController.class, WebController.class})
+            LibraryController.class, WebController.class})
     static class FixtureConfiguration {}
 }

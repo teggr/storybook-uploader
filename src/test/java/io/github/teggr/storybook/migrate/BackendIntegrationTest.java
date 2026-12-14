@@ -18,19 +18,15 @@ import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.security.test.context.support.WithMockUser;
 
 import io.github.teggr.storybook.library.internal.LibraryService;
-import io.github.teggr.storybook.utils.jobs.JobRequest;
-import io.github.teggr.storybook.utils.jobs.Jobs;
 
 import static io.github.teggr.storybook.migrate.TestJson.object;
 import static io.github.teggr.storybook.migrate.TestJson.text;
 import io.github.teggr.storybook.youtube.media.MediaTools;
-import io.github.teggr.storybook.youtube.AudioJobs;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 
@@ -49,8 +45,6 @@ class BackendIntegrationTest {
     private static final Path root = createTempDirectory();
     @Autowired MockMvc mvc;
     @Autowired LibraryService library;
-    @Autowired Jobs jobs;
-    @Autowired AudioJobs audioJobs;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -170,11 +164,6 @@ class BackendIntegrationTest {
                 .content("{\"tonie\":\"test\",\"revision\":\"r\"}")).andReturn().getResponse();
         assertEquals(400, position.getStatus());
         assertEquals("position must be a whole number.", object(position.getContentAsString()).get("error"));
-        MockHttpServletResponse fractional = mvc.perform(post("/api/jobs").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).contentType("application/json")
-                .content("{\"position\":1.5}")).andReturn().getResponse();
-        assertEquals(400, fractional.getStatus());
-        assertFalse(text(object(fractional.getContentAsString()), "error").isBlank());
     }
 
     @Test
@@ -226,33 +215,4 @@ class BackendIntegrationTest {
         library.delete(id);
     }
 
-    @Test
-    void activeJobRejectsValidJsonBeforeTypedBinding() throws Exception {
-        var item = library.publish(Files.writeString(library.staging.resolve("busy.mp3"), "audio"),
-                "Busy story", 12, "import");
-        synchronized (jobs) {
-            // Hold the library until its test item is deleted so the worker never reaches Tonie.
-            synchronized (library) {
-                jobs.start(audioJobs.create(new JobRequest(null, item.id(), "upload", "Busy story", "test", "revision", 0)));
-                try {
-                    MockHttpServletResponse busy = mvc.perform(post("/api/jobs").header("Host", "localhost:8080")
-                            .with(csrf().asHeader()).contentType("application/json")
-                            .content("{\"mode\":123}")).andReturn().getResponse();
-                    assertEquals(409, busy.getStatus());
-                    assertEquals("Another audio job is active. Wait for it to finish.",
-                            object(busy.getContentAsString()).get("error"));
-                    MockHttpServletResponse malformed = mvc.perform(post("/api/jobs").header("Host", "localhost:8080")
-                            .with(csrf().asHeader()).contentType("application/json").content("{"))
-                            .andReturn().getResponse();
-                    assertEquals(400, malformed.getStatus());
-                    assertEquals("Malformed JSON request.", object(malformed.getContentAsString()).get("error"));
-                } finally {
-                    library.delete(item.id());
-                }
-            }
-        }
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (jobs.busy() && System.nanoTime() < deadline) Thread.sleep(10);
-        assertFalse(jobs.busy(), "Job did not finish");
-    }
 }

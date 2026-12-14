@@ -21,6 +21,7 @@ import static io.github.teggr.storybook.migrate.TestJson.text;
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.net.ServerSocket;
@@ -107,11 +108,12 @@ class ServerTest {
     @Test void requiresCsrfTokenForMutations() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "another.example"))).getStatus());
-            assertEquals(403, server.handle(request("POST", "/api/jobs", Map.of("Host", "localhost:8080"))).getStatus());
+            assertEquals(403, server.handle(request("POST", "/api/tonies/delete-chapter",
+                    Map.of("Host", "localhost:8080"))).getStatus());
             assertEquals(302, server.handle(request("GET", "/", Map.of("Host", "localhost:8080",
                     "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"))).getStatus());
             String token = "test-csrf-token";
-            var invalid = server.handle(request("POST", "/api/jobs",
+            var invalid = server.handle(request("POST", "/api/tonies/delete-chapter",
                     Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json")));
             assertEquals(400, invalid.getStatus());
             assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "localhost:8080"))).getStatus());
@@ -351,34 +353,6 @@ class ServerTest {
             assertEquals("The backend could not complete this request. Check its log.", error);
         }
     }
-    @Test void validatesPositionOnlyForUploadJobs() throws Exception {
-        MediaTools media = new MediaTools(mapper()) {
-            @Override public Preview preview(String url) throws java.io.IOException { throw new java.io.IOException("Test stopped"); }
-        };
-        int index = 0;
-        for (String position : List.of("1.5", "\"unused\"", "{\"unused\":true}")) {
-            try (FixtureServer server = new FixtureServer(root.resolve("library-" + index++), root.resolve("web"),
-                    8080, media, new TonieService())) {
-                String token = "test-csrf-token";
-                var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
-                var response = server.handle(post("/api/jobs", headers,
-                        "{\"url\":\"https://youtu.be/abcdefghijk\",\"mode\":\"library\",\"title\":\"Video\",\"position\":" + position + "}"));
-                assertEquals(202, response.getStatus(), position);
-                assertEquals(0, object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("position"));
-            }
-        }
-        try (FixtureServer server = new FixtureServer(root.resolve("upload"), root.resolve("web"),
-                8080, media, new TonieService())) {
-            String token = "test-csrf-token";
-            var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
-            String job = "{\"url\":\"https://youtu.be/abcdefghijk\",\"title\":\"Video\",\"tonie\":\"test\",\"revision\":\"r\",\"position\":";
-            var invalid = server.handle(post("/api/jobs", headers, job + "1.5}"));
-            assertEquals(400, invalid.getStatus());
-            assertEquals("position must be a whole number.",
-                    object(new String(invalid.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("error"));
-            assertEquals(202, server.handle(post("/api/jobs", headers, job + "1.0}")).getStatus());
-        }
-    }
     @Test void exposesSortedLibraryMetadataAndLocalArtwork() throws Exception {
         String id;
         byte[] artwork = {1, 2, 3};
@@ -417,15 +391,13 @@ class ServerTest {
             }
         };
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, media, tonies)) {
+            server.startJob(new JobRequest("https://youtu.be/abcdefghijk", null, "upload",
+                    "Video", "test", "r", 0));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
             String token = "test-csrf-token";
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
-            String job = "{\"url\":\"https://youtu.be/abcdefghijk\",\"title\":\"Video\",\"tonie\":\"test\",\"revision\":\"r\",\"position\":0}";
-            assertEquals(202, server.handle(post("/api/jobs", headers, job)).getStatus());
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
             assertEquals(409, server.handle(post("/api/tonies/delete-chapter", headers, "{\"tonie\":\"test\",\"revision\":\"r\",\"position\":0}")).getStatus());
             assertEquals(409, server.handle(post("/api/tonies/delete-chapter", headers, "{")).getStatus());
-            assertEquals(409, server.handle(post("/api/jobs", headers, "{\"mode\":123}")).getStatus());
-            assertEquals(400, server.handle(post("/api/jobs", headers, "{")).getStatus());
             release.countDown();
         } finally { release.countDown(); }
     }
