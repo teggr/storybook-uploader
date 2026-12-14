@@ -46,6 +46,10 @@ rather than loading the entire MP3 into memory. Spring's multipart file threshol
 is zero; the default file limit is 250 MiB and total request allowance is 251 MiB.
 JSON requests are limited to 16 KiB, including chunked requests. `PORT` overrides 8080.
 
+MVC JSON errors use RFC 9457 Problem Details (`application/problem+json`).
+The human-readable message is in `detail`, replacing the previous `error`
+field. HTML page errors and security responses continue to use their existing formats.
+
 The application stores library metadata and jobs in JSON files and MP3s on disk.
 The library acquires its data-directory lock before reading or changing stored records.
 

@@ -88,8 +88,11 @@ class StoryControllerTest {
         assertEquals("ud", range.getContentAsString());
         assertEquals(206, mvc.perform(head("/stories/media/audio/" + item.id()).header("Range", "bytes=1-2")
                 .session(session)).andReturn().getResponse().getStatus());
-        assertEquals(410, mvc.perform(get("/stories/library").param("flow", flow).session(new MockHttpSession()))
-                .andReturn().getResponse().getStatus());
+        var expired = mvc.perform(get("/stories/library").param("flow", flow).session(new MockHttpSession()))
+                .andReturn().getResponse();
+        assertEquals(410, expired.getStatus());
+        assertTrue(expired.getContentAsString().contains("This page has expired. Start a new story."));
+        assertTrue(expired.getContentType().startsWith("text/html"));
 
         assertEquals(403, mvc.perform(post("/stories/select-audio").param("flow", flow).param("audio", item.id())
                 .session(session)).andReturn().getResponse().getStatus());

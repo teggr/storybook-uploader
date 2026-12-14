@@ -16,11 +16,13 @@ import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.security.test.context.support.WithMockUser;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectMapper;
 
 import io.github.teggr.storybook.library.internal.LibraryService;
 
 import static io.github.teggr.storybook.migrate.TestJson.object;
-import static io.github.teggr.storybook.migrate.TestJson.text;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.io.IOException;
@@ -44,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BackendIntegrationTest {
     private static final Path root = createTempDirectory();
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper objectMapper;
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("storybook.data", () -> root.resolve("data").toString());
@@ -105,7 +108,7 @@ class BackendIntegrationTest {
     void retiredLibraryApiRoutesAreNotExposed() throws Exception {
         MockHttpServletResponse missing = mvc.perform(get("/api/missing").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(404, missing.getStatus());
-        assertEquals("Not found.", object(missing.getContentAsString()).get("error"));
+        assertProblem(missing, 404, "Not found.");
 
         assertEquals(404, mvc.perform(get("/api/library").header("Host", "localhost:8080")).andReturn().getResponse().getStatus());
         assertEquals(404, mvc.perform(post("/api/library").header("Host", "localhost:8080").with(csrf()))
@@ -124,22 +127,52 @@ class BackendIntegrationTest {
                 .with(csrf().asHeader()).contentType("application/json").content("{\"url\":123}"))
                 .andReturn().getResponse();
         assertEquals(400, invalidType.getStatus());
-        assertFalse(text(object(invalidType.getContentAsString()), "error").isBlank());
+        assertProblem(invalidType, 400, "Enter a YouTube video link (watch, shorts or youtu.be), not a playlist.");
         MockHttpServletResponse blank = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{\"url\":\"  \"}"))
                 .andReturn().getResponse();
         assertEquals(400, blank.getStatus());
-        assertEquals("Enter a YouTube video link (watch, shorts or youtu.be), not a playlist.",
-                object(blank.getContentAsString()).get("error"));
+        assertProblem(blank, 400, "Enter a YouTube video link (watch, shorts or youtu.be), not a playlist.");
         MockHttpServletResponse malformed = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{"))
                 .andReturn().getResponse();
         assertEquals(400, malformed.getStatus());
-        assertEquals("Malformed JSON request.", object(malformed.getContentAsString()).get("error"));
+        assertProblem(malformed, 400, "Malformed JSON request.");
         MockHttpServletResponse wrongType = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("text/plain").content("{}"))
                 .andReturn().getResponse();
-        assertEquals(415, wrongType.getStatus());
+        assertProblem(wrongType, 415, "Expected application/json.");
+        assertNotNull(wrongType.getHeader("Accept"));
     }
 
+    @Test
+    void problemDetailsPreserveDomainErrorsAndMethodHeaders() throws Exception {
+        MockHttpServletResponse missingAudio = mvc.perform(get("/stories/media/audio/missing")
+                .header("Host", "localhost:8080").accept("application/problem+json")).andReturn().getResponse();
+        assertProblem(missingAudio, 404, "Audio was not found in the library.");
+
+        MockHttpServletResponse wrongMethod = mvc.perform(get("/api/preview").header("Host", "localhost:8080")
+                .accept("application/json")).andReturn().getResponse();
+        assertProblem(wrongMethod, 405, "Method not allowed.");
+        assertEquals("POST", wrongMethod.getHeader("Allow"));
+    }
+
+    @Test
+    void bootMapperRetainsApplicationDeserializationSettings() {
+        assertFalse(objectMapper.isEnabled(MapperFeature.ALLOW_COERCION_OF_SCALARS));
+        assertFalse(objectMapper.isEnabled(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
+        assertEquals(1, objectMapper.readValue("{\"count\":1,\"extra\":true}", MapperInput.class).count());
+    }
+
+    record MapperInput(int count) {}
+
+    private static void assertProblem(MockHttpServletResponse response, int status, String detail) throws Exception {
+        assertEquals(status, response.getStatus());
+        assertEquals("application/problem+json", response.getContentType());
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        var problem = object(response.getContentAsString());
+        assertEquals(status, problem.get("status"));
+        assertEquals(detail, problem.get("detail"));
+        assertFalse(problem.containsKey("error"));
+    }
 }

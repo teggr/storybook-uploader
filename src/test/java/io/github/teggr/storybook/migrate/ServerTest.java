@@ -335,7 +335,7 @@ class ServerTest {
             Files.writeString(root.resolve("records").resolve("audio").resolve("broken.json"), "{");
             var response = server.handle(request("GET", "/stories/media/audio/broken", Map.of("Host", "localhost:8080")));
             assertEquals(502, response.getStatus());
-            String error = text(object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "error");
+            String error = text(object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "detail");
             assertEquals("The backend could not complete this request. Check its log.", error);
         }
     }
