@@ -80,10 +80,8 @@ class BackendIntegrationTest {
 
     @Test
     void springPipelineProtectsApiAndHostedFiles() throws Exception {
-        assertEquals(200, mvc.perform(get("/api/config").header("Host", "another.example")).andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(get("/api/library").header("Host", "another.example")).andReturn().getResponse().getStatus());
         assertEquals(302, mvc.perform(get("/").header("Host", "another.example")).andReturn().getResponse().getStatus());
-        assertEquals(403, mvc.perform(post("/api/credentials").header("Host", "localhost:8080")
-                .contentType("application/json").content("{}")).andReturn().getResponse().getStatus());
 
         MockHttpServletResponse page = mvc.perform(get("/").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(302, page.getStatus());
@@ -107,33 +105,13 @@ class BackendIntegrationTest {
     @Test
     void proxyHostIsAcceptedWithSameOriginOnly() throws Exception {
         assertEquals(302, mvc.perform(get("/").header("Host", "xps-homelab")).andReturn().getResponse().getStatus());
-        assertEquals(200, mvc.perform(get("/api/config").header("Host", "xps-homelab")
+        assertEquals(200, mvc.perform(get("/api/library").header("Host", "xps-homelab")
                 .header("Origin", "http://xps-homelab")).andReturn().getResponse().getStatus());
         assertEquals(302, mvc.perform(get("/").header("Host", "xps-homelab:8080")).andReturn().getResponse().getStatus());
     }
 
     @Test
-    void springControllersKeepJsonAndErrorContracts() throws Exception {
-        MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        assertEquals(200, config.getStatus());
-        var configBody = object(config.getContentAsString());
-        String token = text(configBody, "token");
-        assertFalse(token.isBlank());
-        assertEquals(MediaTools.MAX_BYTES, ((Number) configBody.get("maxImportBytes")).longValue());
-        assertTrue(configBody.get("credentialsConfigured") instanceof Boolean);
-        assertTrue(config.getHeader("Cache-Control").contains("no-store"));
-        MockHttpServletResponse saved = mvc.perform(post("/api/credentials").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).contentType("application/json")
-                .content("{\"username\":\"person\",\"password\":\"secret\",\"unknown\":\"ignored\"}")).andReturn().getResponse();
-        assertEquals(200, saved.getStatus());
-        assertFalse(saved.getContentAsString().contains("secret"));
-        assertEquals(Boolean.TRUE, object(saved.getContentAsString()).get("configured"));
-
-        MockHttpServletResponse malformed = mvc.perform(post("/api/credentials").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).contentType("application/json").content("{"))
-                .andReturn().getResponse();
-        assertEquals(400, malformed.getStatus());
-        assertEquals("Malformed JSON request.", object(malformed.getContentAsString()).get("error"));
+    void libraryEndpointsKeepTheirJsonAndErrorContracts() throws Exception {
         MockHttpServletResponse missing = mvc.perform(get("/api/missing").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(404, missing.getStatus());
         assertEquals("Not found.", object(missing.getContentAsString()).get("error"));
@@ -159,8 +137,6 @@ class BackendIntegrationTest {
 
     @Test
     void typedPreviewBindingKeepsRequestGuardsAndJsonErrors() throws Exception {
-        MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        String token = text(object(config.getContentAsString()), "token");
         MockHttpServletResponse invalidType = mvc.perform(post("/api/preview").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json").content("{\"url\":123}"))
                 .andReturn().getResponse();
@@ -189,14 +165,6 @@ class BackendIntegrationTest {
 
     @Test
     void typedMutationBodiesRetainValidationErrors() throws Exception {
-        MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        String token = text(object(config.getContentAsString()), "token");
-        MockHttpServletResponse credentials = mvc.perform(post("/api/credentials").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).contentType("application/json")
-                .content("{\"username\":\" \",\"password\":\"secret\"}")).andReturn().getResponse();
-        assertEquals(400, credentials.getStatus());
-        assertEquals("Enter a valid Tonie account username and password.",
-                object(credentials.getContentAsString()).get("error"));
         MockHttpServletResponse position = mvc.perform(post("/api/tonies/delete-chapter").header("Host", "localhost:8080")
                 .with(csrf().asHeader()).contentType("application/json")
                 .content("{\"tonie\":\"test\",\"revision\":\"r\"}")).andReturn().getResponse();
@@ -217,8 +185,6 @@ class BackendIntegrationTest {
                 java.time.Duration.ofSeconds(20), line -> {});
         var jpeg = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", jpeg);
-        String token = text(object(mvc.perform(get("/api/config").header("Host", "localhost:8080"))
-                .andReturn().getResponse().getContentAsString()), "token");
         String id = java.util.UUID.randomUUID().toString();
         var audio = new org.springframework.mock.web.MockMultipartFile("file", "audio.mp3", "audio/mpeg", Files.readAllBytes(mp3));
         var art = new org.springframework.mock.web.MockMultipartFile("artwork", "artwork.jpg", "image/jpeg", jpeg.toByteArray());
@@ -264,8 +230,6 @@ class BackendIntegrationTest {
     void activeJobRejectsValidJsonBeforeTypedBinding() throws Exception {
         var item = library.publish(Files.writeString(library.staging.resolve("busy.mp3"), "audio"),
                 "Busy story", 12, "import");
-        MockHttpServletResponse config = mvc.perform(get("/api/config").header("Host", "localhost:8080")).andReturn().getResponse();
-        String token = text(object(config.getContentAsString()), "token");
         synchronized (jobs) {
             // Hold the library until its test item is deleted so the worker never reaches Tonie.
             synchronized (library) {

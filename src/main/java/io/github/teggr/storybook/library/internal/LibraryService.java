@@ -3,7 +3,6 @@ package io.github.teggr.storybook.library.internal;
 import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.Library;
-import io.github.teggr.storybook.library.internal.FileStore.StoredAudio;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.utils.storage.FileStorage;
 import io.github.teggr.storybook.youtube.media.MediaTools;

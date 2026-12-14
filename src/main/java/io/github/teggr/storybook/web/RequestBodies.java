@@ -25,7 +25,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public final class RequestBodies extends OncePerRequestFilter {
     private static final Set<String> JSON_ROUTES = Set.of(
-            "/api/preview", "/api/credentials", "/api/tonies/delete-chapter", "/api/jobs");
+            "/api/preview", "/api/tonies/delete-chapter", "/api/jobs");
     private final Jobs jobs;
     private final ObjectMapper mapper;
 
@@ -37,11 +37,9 @@ public final class RequestBodies extends OncePerRequestFilter {
         try {
             String path = request.getRequestURI();
             if ("POST".equals(request.getMethod()) && JSON_ROUTES.contains(path)) {
-                if ("/api/credentials".equals(path) || "/api/tonies/delete-chapter".equals(path)) {
+                if ("/api/tonies/delete-chapter".equals(path)) {
                     synchronized (jobs) {
-                        if (jobs.busy()) throw new Problem(409, "/api/credentials".equals(path)
-                                ? "Wait for the current job before changing credentials."
-                                : "Wait for the current job before deleting a chapter.");
+                        if (jobs.busy()) throw new Problem(409, "Wait for the current job before deleting a chapter.");
                     }
                 }
                 if (request.getContentLengthLong() > 16_384) throw new Problem(413, "Request is too large.");

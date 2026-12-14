@@ -23,7 +23,6 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.StorybookProperties;
-import io.github.teggr.storybook.web.ConfigController;
 import io.github.teggr.storybook.web.Errors;
 import io.github.teggr.storybook.web.JobsController;
 import io.github.teggr.storybook.web.LibraryController;
@@ -144,7 +143,7 @@ final class FixtureServer implements AutoCloseable {
             SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
             StoryController.class, StoryPageComponent.class, StoryJobsComponent.class,
-            ConfigController.class, YouTubeController.class, TonieController.class,
+            YouTubeController.class, TonieController.class,
             JobsController.class, LibraryController.class, WebController.class})
     static class FixtureConfiguration {}
 }

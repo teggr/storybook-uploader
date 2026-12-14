@@ -1,8 +1,6 @@
 package io.github.teggr.storybook.utils.jobs.internal;
 
 import io.github.teggr.storybook.TestStorybookProperties;
-import io.github.teggr.storybook.utils.jobs.internal.JobStore;
-import io.github.teggr.storybook.utils.jobs.internal.JobsService;
 import io.github.teggr.storybook.utils.storage.FileStorage;
 
 import static io.github.teggr.storybook.migrate.TestJson.mapper;

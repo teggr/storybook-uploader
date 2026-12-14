@@ -5,11 +5,7 @@ import io.github.teggr.j2html.toolkit.templates.HtmlTemplate;
 import io.github.teggr.j2html.toolkit.templates.RenderContext;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.utils.Values;
-import io.github.teggr.storybook.web.StoryController.JobPanel;
-import io.github.teggr.storybook.web.StoryController.Page;
 import io.github.teggr.storybook.youtube.media.MediaTools;
-import io.github.teggr.storybook.youtube.media.MediaTools.Preview;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;

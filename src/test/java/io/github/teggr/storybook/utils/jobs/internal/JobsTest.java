@@ -10,8 +10,6 @@ import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.utils.jobs.Job;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
-import io.github.teggr.storybook.utils.jobs.internal.JobStore;
-import io.github.teggr.storybook.utils.jobs.internal.JobsService;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.utils.storage.FileStorage;
 import io.github.teggr.storybook.youtube.media.MediaTools;

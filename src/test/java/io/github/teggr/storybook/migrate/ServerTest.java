@@ -106,26 +106,14 @@ class ServerTest {
     }
     @Test void requiresCsrfTokenForMutations() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
-            assertEquals(200, server.handle(request("GET", "/api/config", Map.of("Host", "another.example"))).getStatus());
+            assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "another.example"))).getStatus());
             assertEquals(403, server.handle(request("POST", "/api/jobs", Map.of("Host", "localhost:8080"))).getStatus());
             assertEquals(302, server.handle(request("GET", "/", Map.of("Host", "localhost:8080",
                     "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"))).getStatus());
-            var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            assertEquals(200, config.getStatus());
-            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
-            var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
-            var saved = server.handle(FixtureServer.Request.of("POST", "/api/credentials", headers,
-                    "{\"username\":\"person\",\"password\":\"secret\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-            assertEquals(200, saved.getStatus());
-            assertFalse(new String(saved.getBody(), java.nio.charset.StandardCharsets.UTF_8).contains("secret"));
-            config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String configBody = new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(Boolean.TRUE, object(configBody).get("credentialsConfigured"));
-            assertFalse(configBody.contains("secret"));
+            String token = "test-csrf-token";
             var invalid = server.handle(request("POST", "/api/jobs",
                     Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json")));
             assertEquals(400, invalid.getStatus());
-            assertEquals(400, server.handle(post("/api/credentials", headers, "{")).getStatus());
             assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "localhost:8080"))).getStatus());
         }
     }
@@ -236,6 +224,23 @@ class ServerTest {
         return client;
     }
 
+    private static String csrfToken(HttpClient client, URI base) throws Exception {
+        var page = client.send(HttpRequest.newBuilder(base.resolve("/stories")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        if (page.statusCode() == 302) {
+            page = client.send(HttpRequest.newBuilder(base.resolve(
+                    page.headers().firstValue("location").orElseThrow())).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+        assertEquals(200, page.statusCode(), page.body());
+        var input = java.util.regex.Pattern.compile("<input\\b(?=[^>]*\\bname=\"_csrf\")[^>]*>")
+                .matcher(page.body());
+        assertTrue(input.find(), "Page should contain a CSRF token.");
+        var csrf = java.util.regex.Pattern.compile("\\bvalue=\"([^\"]+)\"").matcher(input.group());
+        assertTrue(csrf.find(), "Page should contain a CSRF token value.");
+        return csrf.group(1);
+    }
+
     @Test void servesMvcPagesAndHtmxAssetsOverHttp() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
@@ -277,9 +282,7 @@ class ServerTest {
             server.start();
             URI base = URI.create("http://127.0.0.1:" + port);
             HttpClient client = authenticatedClient(port);
-            var config = client.send(HttpRequest.newBuilder(base.resolve("/api/config")).GET().build(),
-                    HttpResponse.BodyHandlers.ofString());
-            String token = text(object(config.body()), "token");
+            String token = csrfToken(client, base);
             Path file = root.resolve("limit.mp3");
             String boundary = "storybook-boundary";
             String prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Limit.mp3\"\r\n"
@@ -318,8 +321,7 @@ class ServerTest {
             }
         };
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, media, new TonieService())) {
-            var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = "test-csrf-token";
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             var response = server.handle(post("/api/preview", headers, "{\"url\":\"https://youtu.be/abcdefghijk\"}"));
             assertEquals(200, response.getStatus());
@@ -357,8 +359,7 @@ class ServerTest {
         for (String position : List.of("1.5", "\"unused\"", "{\"unused\":true}")) {
             try (FixtureServer server = new FixtureServer(root.resolve("library-" + index++), root.resolve("web"),
                     8080, media, new TonieService())) {
-                var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-                String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+                String token = "test-csrf-token";
                 var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
                 var response = server.handle(post("/api/jobs", headers,
                         "{\"url\":\"https://youtu.be/abcdefghijk\",\"mode\":\"library\",\"title\":\"Video\",\"position\":" + position + "}"));
@@ -368,8 +369,7 @@ class ServerTest {
         }
         try (FixtureServer server = new FixtureServer(root.resolve("upload"), root.resolve("web"),
                 8080, media, new TonieService())) {
-            var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = "test-csrf-token";
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             String job = "{\"url\":\"https://youtu.be/abcdefghijk\",\"title\":\"Video\",\"tonie\":\"test\",\"revision\":\"r\",\"position\":";
             var invalid = server.handle(post("/api/jobs", headers, job + "1.5}"));
@@ -417,15 +417,12 @@ class ServerTest {
             }
         };
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, media, tonies)) {
-            var config = server.handle(request("GET", "/api/config", Map.of("Host", "localhost:8080")));
-            String token = text(object(new String(config.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "token");
+            String token = "test-csrf-token";
             var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
             String job = "{\"url\":\"https://youtu.be/abcdefghijk\",\"title\":\"Video\",\"tonie\":\"test\",\"revision\":\"r\",\"position\":0}";
             assertEquals(202, server.handle(post("/api/jobs", headers, job)).getStatus());
             assertTrue(entered.await(5, TimeUnit.SECONDS));
-            assertEquals(409, server.handle(post("/api/credentials", headers, "{\"username\":\"new\",\"password\":\"secret\"}")).getStatus());
             assertEquals(409, server.handle(post("/api/tonies/delete-chapter", headers, "{\"tonie\":\"test\",\"revision\":\"r\",\"position\":0}")).getStatus());
-            assertEquals(409, server.handle(post("/api/credentials", headers, "{")).getStatus());
             assertEquals(409, server.handle(post("/api/tonies/delete-chapter", headers, "{")).getStatus());
             assertEquals(409, server.handle(post("/api/jobs", headers, "{\"mode\":123}")).getStatus());
             assertEquals(400, server.handle(post("/api/jobs", headers, "{")).getStatus());

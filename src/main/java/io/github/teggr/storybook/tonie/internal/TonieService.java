@@ -13,7 +13,6 @@ import io.github.teggr.storybook.tonie.internal.toniebox.TonieHandler;
 import io.github.teggr.storybook.tonie.internal.toniebox.beans.toniebox.*;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.youtube.media.MediaTools;
-import io.github.teggr.storybook.youtube.media.MediaTools.Progress;
 
 @Service
 public class TonieService implements Tonies {
