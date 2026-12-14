@@ -23,10 +23,12 @@
     <dependency><groupId>io.github.teggr</groupId><artifactId>j2html-toolkit-spring-boot-starter</artifactId></dependency>
     <dependency><groupId>io.github.teggr</groupId><artifactId>j2html-toolkit-integration-htmx</artifactId></dependency>
     <dependency><groupId>org.webjars.npm</groupId><artifactId>htmx.org</artifactId><version>2.0.10</version></dependency>
-    <dependency><groupId>rocks.voss</groupId><artifactId>toniebox-api</artifactId><version>3.7</version></dependency>
     <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+    <dependency><groupId>org.apache.httpcomponents.client5</groupId><artifactId>httpclient5</artifactId></dependency>
+    <dependency><groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId></dependency>
+    <dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-api</artifactId></dependency>
     <dependency><groupId>commons-io</groupId><artifactId>commons-io</artifactId><version>2.22.0</version></dependency>
-    <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.46.1.0</version><scope>test</scope></dependency>
+    <dependency><groupId>rocks.voss</groupId><artifactId>jsonhelper</artifactId><version>1.4</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security-test</artifactId><scope>test</scope></dependency>
   </dependencies>

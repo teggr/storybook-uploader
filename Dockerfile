@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jdk-noble AS build
+FROM eclipse-temurin:25-jdk-noble AS build
 WORKDIR /src
 COPY pom.xml mvnw ./
 COPY .mvn .mvn
@@ -6,7 +6,7 @@ COPY src src
 RUN sed -i 's/\r$//' mvnw && \
     sh ./mvnw -B -ntp -DskipTests=true package
 
-FROM eclipse-temurin:17-jre-noble
+FROM eclipse-temurin:25-jre-noble
 ARG YT_DLP_VERSION=2026.11.23
 ARG DENO_VERSION=2.9.8
 RUN set -eu; \
