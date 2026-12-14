@@ -44,8 +44,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class BackendIntegrationTest {
     private static final Path root = createTempDirectory();
     @Autowired MockMvc mvc;
-    @Autowired LibraryService library;
-
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("storybook.data", () -> root.resolve("data").toString());
@@ -73,8 +71,7 @@ class BackendIntegrationTest {
     }
 
     @Test
-    void springPipelineProtectsApiAndHostedFiles() throws Exception {
-        assertEquals(200, mvc.perform(get("/api/library").header("Host", "another.example")).andReturn().getResponse().getStatus());
+    void springPipelineProtectsHostedFiles() throws Exception {
         assertEquals(302, mvc.perform(get("/").header("Host", "another.example")).andReturn().getResponse().getStatus());
 
         MockHttpServletResponse page = mvc.perform(get("/").header("Host", "localhost:8080")).andReturn().getResponse();
@@ -99,34 +96,26 @@ class BackendIntegrationTest {
     @Test
     void proxyHostIsAcceptedWithSameOriginOnly() throws Exception {
         assertEquals(302, mvc.perform(get("/").header("Host", "xps-homelab")).andReturn().getResponse().getStatus());
-        assertEquals(200, mvc.perform(get("/api/library").header("Host", "xps-homelab")
+        assertEquals(405, mvc.perform(get("/api/preview").header("Host", "xps-homelab")
                 .header("Origin", "http://xps-homelab")).andReturn().getResponse().getStatus());
         assertEquals(302, mvc.perform(get("/").header("Host", "xps-homelab:8080")).andReturn().getResponse().getStatus());
     }
 
     @Test
-    void libraryEndpointsKeepTheirJsonAndErrorContracts() throws Exception {
+    void retiredLibraryApiRoutesAreNotExposed() throws Exception {
         MockHttpServletResponse missing = mvc.perform(get("/api/missing").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(404, missing.getStatus());
         assertEquals("Not found.", object(missing.getContentAsString()).get("error"));
 
-        var item = library.publish(Files.writeString(library.staging.resolve("integration.mp3"), "audio"),
-                "Integration story", 12, "import");
-        MockHttpServletResponse listed = mvc.perform(get("/api/library?sort=title").header("Host", "localhost:8080"))
-                .andReturn().getResponse();
-        assertEquals(200, listed.getStatus());
-        assertTrue(listed.getContentAsString().contains(item.id()));
-
-        var pending = mvc.perform(get("/api/audio/" + item.id()).header("Host", "localhost:8080")
-                .header("Range", "bytes=1-2")).andReturn();
-        pending.getAsyncResult(5000);
-        MockHttpServletResponse range = mvc.perform(asyncDispatch(pending)).andReturn().getResponse();
-        assertEquals(206, range.getStatus());
-        assertEquals("bytes 1-2/5", range.getHeader("Content-Range"));
-        assertEquals(206, mvc.perform(head("/api/audio/" + item.id()).header("Host", "localhost:8080")
-                .header("Range", "bytes=1-2")).andReturn().getResponse().getStatus());
-        assertEquals(416, mvc.perform(get("/api/audio/" + item.id()).header("Host", "localhost:8080")
-                .header("Range", "bytes=9-")).andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(get("/api/library").header("Host", "localhost:8080")).andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(post("/api/library").header("Host", "localhost:8080").with(csrf()))
+                .andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(post("/api/library/restore").header("Host", "localhost:8080").with(csrf()))
+                .andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(delete("/api/library/example").header("Host", "localhost:8080").with(csrf()))
+                .andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(get("/api/audio/example").header("Host", "localhost:8080")).andReturn().getResponse().getStatus());
+        assertEquals(404, mvc.perform(get("/api/artwork/example").header("Host", "localhost:8080")).andReturn().getResponse().getStatus());
     }
 
     @Test
@@ -155,55 +144,6 @@ class BackendIntegrationTest {
                 .with(csrf().asHeader()).contentType("application/json")
                 .content("{\"url\":\"" + "x".repeat(16_384) + "\"}")).andReturn().getResponse();
         assertEquals(413, tooLarge.getStatus());
-    }
-
-    @Test
-    void restoreEndpointKeepsExportedIdentityAndRejectsUnsafeInput() throws Exception {
-        Path mp3 = root.resolve("restore-sample.mp3");
-        MediaTools.run(java.util.List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi",
-                "-i", "sine=frequency=440:duration=1", "-codec:a", "libmp3lame", mp3.toString()),
-                java.time.Duration.ofSeconds(20), line -> {});
-        var jpeg = new java.io.ByteArrayOutputStream();
-        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", jpeg);
-        String id = java.util.UUID.randomUUID().toString();
-        var audio = new org.springframework.mock.web.MockMultipartFile("file", "audio.mp3", "audio/mpeg", Files.readAllBytes(mp3));
-        var art = new org.springframework.mock.web.MockMultipartFile("artwork", "artwork.jpg", "image/jpeg", jpeg.toByteArray());
-        var request = multipart("/api/library/restore").file(audio).file(art).header("Host", "localhost:8080")
-                .param("id", id).param("title", "Restored story").param("created", "2020-05-01T10:00:00Z")
-                .param("source", "https://youtu.be/abc").param("creator", "Creator");
-
-        assertEquals(403, mvc.perform(multipart("/api/library/restore").file(audio).header("Host", "localhost:8080")
-                .param("id", id).param("title", "No token").param("created", "2020-05-01T10:00:00Z"))
-                .andReturn().getResponse().getStatus());
-        MockHttpServletResponse created = mvc.perform(request.with(csrf().asHeader())).andReturn().getResponse();
-        assertEquals(201, created.getStatus(), created.getContentAsString());
-        var view = object(created.getContentAsString());
-        assertEquals(id, view.get("id"));
-        assertEquals("2020-05-01T10:00:00Z", view.get("created"));
-        assertEquals("https://youtu.be/abc", view.get("source"));
-        assertEquals("Creator", view.get("creator"));
-        assertEquals("/api/artwork/" + id, view.get("artwork"));
-        assertArrayEquals(jpeg.toByteArray(), mvc.perform(get("/api/artwork/" + id).header("Host", "localhost:8080"))
-                .andReturn().getResponse().getContentAsByteArray());
-
-        MockHttpServletResponse duplicate = mvc.perform(multipart("/api/library/restore").file(audio).header("Host", "localhost:8080")
-                .with(csrf().asHeader()).param("id", id).param("title", "Again").param("created", "2021-01-01T00:00:00Z"))
-                .andReturn().getResponse();
-        assertEquals(409, duplicate.getStatus());
-        assertTrue(text(object(duplicate.getContentAsString()), "error").contains("already in the library"));
-        assertEquals("Restored story", library.get(id).title());
-
-        assertEquals(400, mvc.perform(multipart("/api/library/restore").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).param("id", java.util.UUID.randomUUID().toString())
-                .param("title", "No file").param("created", "2020-01-01T00:00:00Z")).andReturn().getResponse().getStatus());
-        assertEquals(400, mvc.perform(multipart("/api/library/restore").file(audio).header("Host", "localhost:8080")
-                .with(csrf().asHeader()).param("id", "not-a-uuid").param("title", "Bad id")
-                .param("created", "2020-01-01T00:00:00Z")).andReturn().getResponse().getStatus());
-        var badArt = new org.springframework.mock.web.MockMultipartFile("artwork", "artwork.jpg", "image/jpeg", new byte[] {1, 2, 3, 4});
-        assertEquals(400, mvc.perform(multipart("/api/library/restore").file(audio).file(badArt).header("Host", "localhost:8080")
-                .with(csrf().asHeader()).param("id", java.util.UUID.randomUUID().toString())
-                .param("title", "Bad art").param("created", "2020-01-01T00:00:00Z")).andReturn().getResponse().getStatus());
-        library.delete(id);
     }
 
 }

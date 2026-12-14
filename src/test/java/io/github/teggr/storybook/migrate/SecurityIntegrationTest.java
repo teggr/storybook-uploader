@@ -39,10 +39,10 @@ class SecurityIntegrationTest {
         assertEquals(302, page.getStatus());
         assertEquals("/login", page.getRedirectedUrl());
 
-        assertEquals(401, mvc.perform(get("/api/audio/example.js")).andReturn().getResponse().getStatus());
+        assertEquals(401, mvc.perform(get("/api/preview")).andReturn().getResponse().getStatus());
         assertEquals(302, mvc.perform(get("/").header("Host", "storybook.example"))
                 .andReturn().getResponse().getStatus());
-        assertEquals(401, mvc.perform(get("/api/library").header("Host", "storybook.example")
+        assertEquals(401, mvc.perform(get("/api/preview").header("Host", "storybook.example")
                 .header("Origin", "https://storybook.example"))
                 .andReturn().getResponse().getStatus());
         MockHttpServletResponse login = mvc.perform(get("/login").header("Host", "localhost:8080"))
@@ -72,7 +72,7 @@ class SecurityIntegrationTest {
         assertEquals(302, result.getResponse().getStatus());
         assertEquals("/", result.getResponse().getRedirectedUrl());
         assertNotNull(result.getResponse().getCookie("remember-me"));
-        assertEquals(200, mvc.perform(get("/api/library")
+        assertEquals(405, mvc.perform(get("/api/preview")
                 .cookie(result.getResponse().getCookie("remember-me")))
                 .andReturn().getResponse().getStatus());
         MockHttpSession session = (MockHttpSession) result.getRequest().getSession(false);
@@ -92,7 +92,7 @@ class SecurityIntegrationTest {
                 .andReturn().getResponse();
         assertEquals(200, signedOut.getStatus());
         assertTrue(signedOut.getContentAsString().contains("name=\"_csrf\""));
-        assertEquals(401, mvc.perform(get("/api/library").header("Host", "localhost:8080"))
+        assertEquals(401, mvc.perform(get("/api/preview").header("Host", "localhost:8080"))
                 .andReturn().getResponse().getStatus());
     }
 
