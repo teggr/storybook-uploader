@@ -158,15 +158,6 @@ class BackendIntegrationTest {
     }
 
     @Test
-    void typedMutationBodiesRetainValidationErrors() throws Exception {
-        MockHttpServletResponse position = mvc.perform(post("/api/tonies/delete-chapter").header("Host", "localhost:8080")
-                .with(csrf().asHeader()).contentType("application/json")
-                .content("{\"tonie\":\"test\",\"revision\":\"r\"}")).andReturn().getResponse();
-        assertEquals(400, position.getStatus());
-        assertEquals("position must be a whole number.", object(position.getContentAsString()).get("error"));
-    }
-
-    @Test
     void restoreEndpointKeepsExportedIdentityAndRejectsUnsafeInput() throws Exception {
         Path mp3 = root.resolve("restore-sample.mp3");
         MediaTools.run(java.util.List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi",

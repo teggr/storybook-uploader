@@ -35,7 +35,6 @@ import java.net.CookiePolicy;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -108,12 +107,12 @@ class ServerTest {
     @Test void requiresCsrfTokenForMutations() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "another.example"))).getStatus());
-            assertEquals(403, server.handle(request("POST", "/api/tonies/delete-chapter",
+            assertEquals(403, server.handle(request("POST", "/api/preview",
                     Map.of("Host", "localhost:8080"))).getStatus());
             assertEquals(302, server.handle(request("GET", "/", Map.of("Host", "localhost:8080",
                     "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"))).getStatus());
             String token = "test-csrf-token";
-            var invalid = server.handle(request("POST", "/api/tonies/delete-chapter",
+            var invalid = server.handle(request("POST", "/api/preview",
                     Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json")));
             assertEquals(400, invalid.getStatus());
             assertEquals(200, server.handle(request("GET", "/api/library", Map.of("Host", "localhost:8080"))).getStatus());
@@ -330,20 +329,6 @@ class ServerTest {
             assertEquals("Video", object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).get("title"));
         }
     }
-    @Test void upstreamJsonFailureIsNotReportedAsMalformedClientRequest() throws Exception {
-        TonieService tonies = new TonieService() {
-            @Override public List<Map<String, Object>> list() throws Exception {
-                throw new com.fasterxml.jackson.core.JsonParseException(null, "upstream response");
-            }
-        };
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), tonies)) {
-            var response = server.handle(request("GET", "/api/tonies", Map.of("Host", "localhost:8080")));
-            assertEquals(502, response.getStatus());
-            String body = new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8);
-            assertFalse(body.contains("Malformed JSON request"));
-            assertFalse(body.contains("upstream response"));
-        }
-    }
     @Test void storageFailuresDoNotExposeFilesystemDetails() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             Files.writeString(root.resolve("records").resolve("audio").resolve("broken.json"), "{");
@@ -377,29 +362,6 @@ class ServerTest {
             assertArrayEquals(artwork, image.getBody());
             assertEquals(404, server.handle(request("GET", "/api/artwork/" + UUID.randomUUID(), headers)).getStatus());
         }
-    }
-    @Test void preventsAccountAndChapterChangesDuringJob() throws Exception {
-        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
-        MediaTools media = new MediaTools(mapper()) {
-            @Override public Preview preview(String url) { return new Preview("abcdefghijk", url, "Video", "Author", 30); }
-        };
-        TonieService tonies = new TonieService() {
-            @Override public Map<String, Object> destination(String key) throws Exception {
-                entered.countDown();
-                release.await(5, TimeUnit.SECONDS);
-                throw new Problem(409, "Test ended");
-            }
-        };
-        try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, media, tonies)) {
-            server.startJob(new JobRequest("https://youtu.be/abcdefghijk", null, "upload",
-                    "Video", "test", "r", 0));
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
-            String token = "test-csrf-token";
-            var headers = Map.of("Host", "localhost:8080", "X-CSRF-TOKEN", token, "Content-Type", "application/json");
-            assertEquals(409, server.handle(post("/api/tonies/delete-chapter", headers, "{\"tonie\":\"test\",\"revision\":\"r\",\"position\":0}")).getStatus());
-            assertEquals(409, server.handle(post("/api/tonies/delete-chapter", headers, "{")).getStatus());
-            release.countDown();
-        } finally { release.countDown(); }
     }
     private static FixtureServer.Request post(String path, Map<String, String> headers, String body) {
         return FixtureServer.Request.of("POST", path, headers, body.getBytes(java.nio.charset.StandardCharsets.UTF_8));

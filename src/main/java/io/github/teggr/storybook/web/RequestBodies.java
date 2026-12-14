@@ -1,7 +1,6 @@
 package io.github.teggr.storybook.web;
 
 import tools.jackson.databind.ObjectMapper;
-import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
@@ -16,30 +15,21 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
-import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 public final class RequestBodies extends OncePerRequestFilter {
-    private static final Set<String> JSON_ROUTES = Set.of(
-            "/api/preview", "/api/tonies/delete-chapter");
-    private final Jobs jobs;
     private final ObjectMapper mapper;
 
-    public RequestBodies(Jobs jobs, ObjectMapper mapper) { this.jobs = jobs; this.mapper = mapper; }
+    public RequestBodies(ObjectMapper mapper) { this.mapper = mapper; }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         try {
             String path = request.getRequestURI();
-            if ("POST".equals(request.getMethod()) && JSON_ROUTES.contains(path)) {
-                if ("/api/tonies/delete-chapter".equals(path)) {
-                    synchronized (jobs) {
-                        if (jobs.busy()) throw new Problem(409, "Wait for the current job before deleting a chapter.");
-                    }
-                }
+            if ("POST".equals(request.getMethod()) && "/api/preview".equals(path)) {
                 if (request.getContentLengthLong() > 16_384) throw new Problem(413, "Request is too large.");
                 if (!Objects.toString(request.getContentType(), "").startsWith("application/json"))
                     throw new Problem(415, "Expected application/json.");

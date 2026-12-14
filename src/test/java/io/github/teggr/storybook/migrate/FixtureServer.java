@@ -33,7 +33,6 @@ import io.github.teggr.storybook.web.SecurityConfiguration;
 import io.github.teggr.storybook.web.StoryController;
 import io.github.teggr.storybook.web.StoryJobsComponent;
 import io.github.teggr.storybook.web.StoryPageComponent;
-import io.github.teggr.storybook.web.TonieController;
 import io.github.teggr.storybook.web.WebConfiguration;
 import io.github.teggr.storybook.web.WebController;
 import io.github.teggr.storybook.web.YouTubeController;
@@ -149,7 +148,7 @@ final class FixtureServer implements AutoCloseable {
             SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
             StoryController.class, StoryPageComponent.class, StoryJobsComponent.class,
-            YouTubeController.class, TonieController.class,
+            YouTubeController.class,
             LibraryController.class, WebController.class})
     static class FixtureConfiguration {}
 }
