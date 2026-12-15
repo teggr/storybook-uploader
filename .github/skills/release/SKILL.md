@@ -22,9 +22,13 @@ Never deploy or `git push` without explicit confirmation in this request.
 
 ## 1. Preflight
 
+Run Maven with JDK 25 to match the compiler target, release workflow, and
+Docker build.
+
 ```powershell
 git status --porcelain                # must be empty
 git tag -l "v*"                       # the new v<version> must not exist yet
+.\mvnw.cmd --version                  # Java version must be 25
 .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate   # must end in -SNAPSHOT
 docker info --format '{{.OSType}}'    # must be "linux"
 ```
@@ -33,20 +37,17 @@ Stop and report if any check fails.
 
 ## 2. Set the release version and test
 
-`-DprocessAllModules=true` is required: the `backend` and `javascript` modules
-are profile-gated and would otherwise keep the snapshot version.
-
 ```powershell
-.\mvnw.cmd -q versions:set -DremoveSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+.\mvnw.cmd -q versions:set -DremoveSnapshot -DgenerateBackupPoms=false
 $version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
-git --no-pager diff --stat            # expect every pom.xml changed
-.\mvnw.cmd '-Dcodename1.platform=backend' test
+git --no-pager diff --stat            # expect the root pom.xml changed
+.\mvnw.cmd test
 ```
 
 If tests fail, restore only the POMs changed by the version-set command and stop:
 
 ```powershell
-git restore --worktree -- pom.xml shared/pom.xml common/pom.xml backend/pom.xml javascript/pom.xml
+git restore --worktree -- pom.xml
 ```
 
 Otherwise commit
@@ -59,7 +60,7 @@ git commit -am "Set release version $version" -m "Co-authored-by: Copilot App <2
 ## 3. Build the image
 
 The `docker` profile builds `teggr/storybook-uploader:${project.version}` from
-the multi-stage `Dockerfile`, which compiles the browser and backend itself.
+the multi-stage `Dockerfile`, which packages the application itself.
 
 ```powershell
 .\mvnw.cmd -Pdocker clean package
@@ -71,9 +72,8 @@ the multi-stage `Dockerfile`, which compiles the browser and backend itself.
 docker run -d --name storybook-release-check -p 18080:8080 "teggr/storybook-uploader:$version"
 Start-Sleep 15
 curl.exe -fsS -H "Host: storybook.rebelcraft.dev" http://localhost:18080/actuator/health    # {"status":"UP"}
-curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: storybook.rebelcraft.dev" http://localhost:18080/ # 200
-curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: evil.example" http://localhost:18080/    # 4xx
-docker run --rm --entrypoint unzip "teggr/storybook-uploader:$version" -p /app/app.jar META-INF/maven/dev.teggr.storybook/storybook-backend/pom.properties
+curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: storybook.rebelcraft.dev" http://localhost:18080/ # 302 to login
+docker run --rm --entrypoint unzip "teggr/storybook-uploader:$version" -p /app/app.jar META-INF/maven/dev.teggr.storybook/storybook/pom.properties
 docker rm -f storybook-release-check
 ```
 
@@ -92,9 +92,7 @@ docker buildx imagetools inspect "teggr/storybook-uploader:$version"
 docker buildx imagetools inspect teggr/storybook-uploader:latest
 ```
 
-`latest` and `$version` must report the same digest. If `docker:push` fails on
-`storybook-shared` with "All pipe instances are busy", the root module has
-usually already pushed; confirm with `imagetools inspect` rather than rebuilding.
+`latest` and `$version` must report the same digest.
 
 ## 6. Deploy (only if confirmed)
 
@@ -134,7 +132,7 @@ poll. For rollback, stop the current app, back up its data, then run
 
 ```powershell
 git tag -a "v$version" -m "Release $version"
-.\mvnw.cmd -q versions:set -DnextSnapshot -DprocessAllModules=true -DgenerateBackupPoms=false
+.\mvnw.cmd -q versions:set -DnextSnapshot -DgenerateBackupPoms=false
 $next = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evaluate
 git commit -am "Set snapshot version $next" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
 ```

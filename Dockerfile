@@ -1,18 +1,12 @@
-FROM eclipse-temurin:17-jdk-noble AS build
+FROM eclipse-temurin:25-jdk-noble AS build
 WORKDIR /src
 COPY pom.xml mvnw ./
 COPY .mvn .mvn
-COPY shared shared
-COPY backend backend
-COPY common common
-COPY javascript javascript
+COPY src src
 RUN sed -i 's/\r$//' mvnw && \
-    sh ./mvnw -B -ntp -Dcodename1.platform=javascript -Dcodename1.buildTarget=local-javascript \
-    -DskipTests=true package && \
-    sh ./mvnw -B -ntp -pl backend -am -Dcodename1.platform=backend \
-    -Pdistribution -DskipTests=true package
+    sh ./mvnw -B -ntp -DskipTests=true package
 
-FROM eclipse-temurin:17-jre-noble
+FROM eclipse-temurin:25-jre-noble
 ARG YT_DLP_VERSION=2026.11.23
 ARG DENO_VERSION=2.9.8
 RUN set -eu; \
@@ -37,7 +31,7 @@ RUN set -eu; \
     install -d -m 0700 /data
 
 WORKDIR /app
-COPY --from=build /src/backend/target/storybook-backend-*.jar /app/app.jar
+COPY --from=build /src/target/storybook-*.jar /app/app.jar
 ENV STORYBOOK_DATA=/data \
     PORT=8080
 VOLUME ["/data"]
