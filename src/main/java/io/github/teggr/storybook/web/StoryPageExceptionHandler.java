@@ -22,6 +22,7 @@ import static j2html.TagCreator.*;
 
 @ControllerAdvice(assignableTypes = {
         HomeController.class,
+        io.github.teggr.storybook.web.file.FilePagesController.class,
         io.github.teggr.storybook.web.library.LibraryPagesController.class,
         io.github.teggr.storybook.web.tonie.ToniePagesController.class,
         io.github.teggr.storybook.web.youtube.YouTubePagesController.class

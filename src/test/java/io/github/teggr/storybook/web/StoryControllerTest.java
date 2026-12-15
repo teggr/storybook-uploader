@@ -165,6 +165,11 @@ class StoryControllerTest {
         assertEquals(400, response.getStatus());
         assertTrue(response.getContentType().startsWith("text/html"));
         assertTrue(response.getContentAsString().contains("Check the form and try again."));
+
+        var importResponse = mvc.perform(get("/library/import")).andReturn().getResponse();
+        assertEquals(400, importResponse.getStatus());
+        assertTrue(importResponse.getContentType().startsWith("text/html"));
+        assertTrue(importResponse.getContentAsString().contains("Check the form and try again."));
     }
 
     @Test
@@ -203,6 +208,12 @@ class StoryControllerTest {
         String importPage = mvc.perform(get("/library/import").param("flow", flow).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(importPage.contains("id=\"import-form\""));
+
+        var missingFile = mvc.perform(multipart("/library/import").param("flow", flow)
+                .session(session).with(csrf())).andReturn().getResponse();
+        assertEquals(400, missingFile.getStatus());
+        assertTrue(missingFile.getContentType().startsWith("text/html"));
+        assertTrue(missingFile.getContentAsString().contains("Choose an MP3 file."));
 
         MockMultipartFile file = new MockMultipartFile("file", "Imported.mp3", "audio/mpeg", new byte[] {1, 2, 3});
         var importResponse = mvc.perform(multipart("/library/import").file(file).param("flow", flow)
