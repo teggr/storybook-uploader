@@ -1,6 +1,6 @@
 package io.github.teggr.storybook.web;
 
-import io.github.teggr.storybook.library.internal.FileStore;
+import io.github.teggr.storybook.library.LibraryException;
 import io.github.teggr.storybook.utils.problems.Problem;
 import java.io.IOException;
 import java.util.Objects;
@@ -58,7 +58,7 @@ public class StoryPageExceptionHandler {
     String failure(Exception error, HttpServletResponse response) {
         LOG.error("Story page request failed", error);
         response.setStatus(HttpStatus.BAD_GATEWAY.value());
-        String message = error instanceof IOException && !(error instanceof FileStore.Failure)
+        String message = !(error instanceof LibraryException) && error instanceof IOException
                 ? Objects.toString(error.getMessage(), "The operation failed.")
                 : "The operation failed. Check the server log.";
         return errorPage(response, message);

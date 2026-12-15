@@ -1,6 +1,6 @@
 package io.github.teggr.storybook.web.library;
 
-import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.web.StoryPageSupport;
@@ -15,10 +15,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 public class LibraryPagesController {
-    private final LibraryService library;
+    private final Library library;
     private final Jobs jobs;
     private final StoryPageSupport pages;
-    public LibraryPagesController(LibraryService library, Jobs jobs, StoryPageSupport pages) {
+    public LibraryPagesController(Library library, Jobs jobs, StoryPageSupport pages) {
         this.library = library;
         this.jobs = jobs;
         this.pages = pages;

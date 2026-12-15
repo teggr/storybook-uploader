@@ -2,6 +2,7 @@ package io.github.teggr.storybook.utils.jobs.internal;
 
 import static org.junit.jupiter.api.Assertions.*;
 import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.utils.jobs.internal.JobStore;
 import io.github.teggr.storybook.utils.storage.FileStorage;
@@ -40,8 +41,8 @@ class ObjectMapperIntegrationTest {
             context.registerBean(MediaTools.class);
             context.refresh();
 
-            var library = context.getBean(LibraryService.class);
-            var item = library.publish(Files.writeString(library.staging.resolve("audio.mp3"), "audio"),
+            var library = context.getBean(Library.class);
+            var item = library.publish(Files.writeString(root.resolve("audio.mp3"), "audio"),
                     "Story", 10, "import");
             context.getBean(JobStore.class).saveJob(Map.of("id", "job"));
             assertTrue(Files.readString(root.resolve("records").resolve("audio").resolve(item.id() + ".json")).contains("\n"));

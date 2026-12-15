@@ -174,7 +174,7 @@ class ServerTest {
     @Test void streamsRangeBytesAndSupportsHeadOverHttp() throws Exception {
         String id;
         try (LibraryService library = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            id = library.publish(Files.writeString(library.staging.resolve("audio.mp3"), "abcdef"),
+            id = library.publish(Files.writeString(root.resolve("audio.mp3"), "abcdef"),
                     "Story", 1, "import").id();
         }
         int port;
@@ -306,7 +306,7 @@ class ServerTest {
                 var result = client.send(upload, HttpResponse.BodyHandlers.ofString());
                 assertEquals(size == Mp3Audio.MAX_BYTES ? 302 : 413, result.statusCode(), result.body());
             }
-            try (var entries = Files.list(data.resolve("staging"))) { assertEquals(0, entries.count()); }
+            try (var entries = Files.list(data.resolve("uploads"))) { assertEquals(0, entries.count()); }
         }
         try (LibraryService reopened = new LibraryService(TestStorybookProperties.withData(data), mapper())) {
             assertEquals(1, reopened.list("").size());
@@ -341,7 +341,7 @@ class ServerTest {
         String id;
         byte[] artwork = {1, 2, 3};
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            var a = lib.publish(Files.writeString(lib.staging.resolve("a.mp3"), "a"), "Apple", 20, "youtube", "Creator");
+            var a = lib.publish(Files.writeString(root.resolve("a.mp3"), "a"), "Apple", 20, "youtube", "Creator");
             id = a.id();
             lib.saveArtwork(id, artwork);
         }

@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import jakarta.servlet.http.HttpServletRequest;
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.library.Library;
 
 import java.io.EOFException;
 import java.nio.file.Files;
@@ -17,9 +17,9 @@ import java.nio.file.Path;
 
 @RestController
 public class LibraryController {
-    private final LibraryService library;
+    private final Library library;
 
-    public LibraryController(LibraryService library) {
+    public LibraryController(Library library) {
         this.library = library;
     }
 

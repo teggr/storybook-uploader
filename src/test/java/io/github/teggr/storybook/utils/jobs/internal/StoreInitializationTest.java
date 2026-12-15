@@ -4,7 +4,7 @@ import static io.github.teggr.storybook.migrate.TestJson.mapper;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.teggr.storybook.StorybookProperties;
-import io.github.teggr.storybook.library.internal.FileStore;
+import io.github.teggr.storybook.library.LibraryException;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.utils.storage.FileStorage;
 import java.nio.file.Files;
@@ -62,7 +62,7 @@ class StoreInitializationTest {
         Files.createFile(records.resolve("audio"));
 
         assertThrows(JobStore.Failure.class, () -> new JobStore(new FileStorage(properties), mapper()));
-        assertThrows(FileStore.Failure.class, () -> new LibraryService(properties, mapper()));
+        assertThrows(LibraryException.class, () -> new LibraryService(properties, mapper()));
     }
 
     private static StorybookProperties properties(Path data) {

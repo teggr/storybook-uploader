@@ -1,7 +1,7 @@
 package io.github.teggr.storybook.web.tonie;
 
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.tonie.TonieJobs;
 import io.github.teggr.storybook.tonie.internal.Credentials;
@@ -30,11 +30,11 @@ public class ToniePagesController {
     private final Tonies tonies;
     private final Jobs jobs;
     private final TonieJobs tonieJobs;
-    private final LibraryService library;
+    private final Library library;
     private final StoryPageSupport pages;
 
     public ToniePagesController(Credentials credentials, Tonies tonies, Jobs jobs, TonieJobs tonieJobs,
-                                LibraryService library, StoryPageSupport pages) {
+                                Library library, StoryPageSupport pages) {
         this.credentials = credentials;
         this.tonies = tonies;
         this.jobs = jobs;

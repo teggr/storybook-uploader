@@ -22,11 +22,12 @@ import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.test.web.servlet.MockMvc;
+import org.junit.jupiter.api.io.TempDir;
 
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.tonie.internal.Credentials;
-import io.github.teggr.storybook.tonie.internal.TonieService;
+import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.media.Mp3Audio;
 import io.github.teggr.storybook.utils.storage.FileCleanup;
@@ -49,11 +50,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 class StoryControllerTest {
     private static final Path ROOT = temporaryRoot();
+    @TempDir Path staging;
     @Autowired MockMvc mvc;
     @Autowired Credentials credentials;
-    @Autowired LibraryService library;
+    @Autowired Library library;
     @Autowired Jobs jobs;
-    @MockitoBean TonieService tonies;
+    @MockitoBean Tonies tonies;
     @MockitoBean MediaTools media;
     @MockitoBean Mp3Audio mp3Audio;
 
@@ -83,7 +85,7 @@ class StoryControllerTest {
     @Test
     void pagesUseSessionStateAndRenderEscapedLibraryItems() throws Exception {
         MockHttpSession session = new MockHttpSession();
-        var item = library.publish(Files.writeString(library.staging.resolve("fixture.mp3"), "audio"),
+        var item = library.publish(Files.writeString(staging.resolve("fixture.mp3"), "audio"),
                 "<script>story</script>", 30, "import");
         var page = mvc.perform(get("/library").session(session))
                 .andReturn().getResponse();
@@ -113,7 +115,7 @@ class StoryControllerTest {
         assertTrue(review.getContentAsString().contains("Upload saved MP3"));
         assertTrue(review.getContentAsString().contains("At the end (append)"));
         String oldRevision = selectionRevision(review.getContentAsString());
-        Audio other = library.publish(Files.writeString(library.staging.resolve("second.mp3"), "audio"),
+        Audio other = library.publish(Files.writeString(staging.resolve("second.mp3"), "audio"),
                 "Another story", 30, "import");
         assertEquals(302, mvc.perform(post("/tonies/select-audio").param("audio", other.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
@@ -389,7 +391,7 @@ class StoryControllerTest {
     @Test
     void slowYoutubePreviewDoesNotReplaceTonieSessionSelection() throws Exception {
         MockHttpSession session = new MockHttpSession();
-        Audio item = library.publish(Files.writeString(library.staging.resolve("race.mp3"), "audio"),
+        Audio item = library.publish(Files.writeString(staging.resolve("race.mp3"), "audio"),
                 "Race selection", 30, "import");
         assertEquals(302, mvc.perform(post("/tonies/select-audio").param("audio", item.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
@@ -407,7 +409,7 @@ class StoryControllerTest {
                     .param("url", url).session(session).with(user("fixture")).with(csrf()))
                     .andReturn().getResponse());
             assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS));
-            Audio other = library.publish(Files.writeString(library.staging.resolve("race-newer.mp3"), "audio"),
+            Audio other = library.publish(Files.writeString(staging.resolve("race-newer.mp3"), "audio"),
                     "Newer library selection", 30, "import");
             assertEquals(302, mvc.perform(post("/tonies/select-audio")
                     .param("audio", other.id()).session(session).with(csrf())).andReturn().getResponse().getStatus());

@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
-public final class FileStore {
+final class FileStore {
     record StoredAudio(String id, String title, double duration, long bytes, String created,
                        String source, String creator, byte[] artwork) {
         Audio view() {
@@ -99,7 +99,7 @@ public final class FileStore {
         }
     }
 
-    public static final class Failure extends IOException {
+    static final class Failure extends IOException {
         Failure(Exception cause) { super("The file storage operation failed.", cause); }
     }
 }

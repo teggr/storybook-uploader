@@ -10,8 +10,8 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.teggr.storybook.library.internal.FileStore;
 import io.github.teggr.storybook.library.Audio;
+import io.github.teggr.storybook.library.LibraryException;
 import io.github.teggr.storybook.library.internal.LibraryService;
 import io.github.teggr.storybook.utils.jobs.internal.JobTestSupport;
 import io.github.teggr.storybook.utils.problems.Problem;
@@ -23,11 +23,11 @@ class LibraryTest {
         String id;
         byte[] image = {(byte) 0xff, (byte) 0xd8, (byte) 0xff};
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            lib.restore(Files.writeString(lib.staging.resolve("old.mp3"), "old audio"), oldId,
+            lib.restore(Files.writeString(root.resolve("old.mp3"), "old audio"), oldId,
                     "Zebra", 10, "2020-01-01", "import", "", null);
             assertEquals("", lib.get(oldId).creator());
             assertFalse(lib.get(oldId).artwork());
-            var item = lib.publish(Files.writeString(lib.staging.resolve("new.mp3"), "audio"),
+            var item = lib.publish(Files.writeString(root.resolve("new.mp3"), "audio"),
                     "Apple", 20, "youtube", "Creator");
             id = item.id();
             lib.saveArtwork(id, image);
@@ -46,7 +46,7 @@ class LibraryTest {
     @Test void persistsSearchesAndDeletesPublishedAudio() throws Exception {
         String id;
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            Path file = Files.writeString(lib.staging.resolve("audio.mp3"), "audio");
+            Path file = Files.writeString(root.resolve("audio.mp3"), "audio");
             var a = lib.publish(file, "Bedtime Story", 10, "import");
             id = a.id();
             assertEquals(1, lib.list("BEDTIME").size());
@@ -64,24 +64,24 @@ class LibraryTest {
         String id = UUID.randomUUID().toString(), plain = UUID.randomUUID().toString();
         byte[] image = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xd9};
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            var item = lib.restore(Files.writeString(lib.staging.resolve("in.mp3"), "audio"), id, "Story", 12.5,
+            var item = lib.restore(Files.writeString(root.resolve("in.mp3"), "audio"), id, "Story", 12.5,
                     "2020-05-01T10:00:00Z", "https://youtu.be/abc", "Creator", image);
             assertEquals(id, item.id());
             assertEquals(5, item.bytes());
             assertTrue(item.artwork());
-            lib.restore(Files.writeString(lib.staging.resolve("plain.mp3"), "more"), plain, "Plain", 1,
+            lib.restore(Files.writeString(root.resolve("plain.mp3"), "more"), plain, "Plain", 1,
                     "2021-01-01T00:00:00Z", "import", "", null);
             assertFalse(lib.get(plain).artwork());
             assertEquals(List.of(plain, id), lib.list("").stream().map(Audio::id).toList());
             var duplicate = assertThrows(Problem.class, () -> lib.restore(
-                    Files.writeString(lib.staging.resolve("dup.mp3"), "other"), id, "Other", 1, "2022-01-01T00:00:00Z", "import", "", null));
+                    Files.writeString(root.resolve("dup.mp3"), "other"), id, "Other", 1, "2022-01-01T00:00:00Z", "import", "", null));
             assertEquals(409, duplicate.status);
             assertEquals("audio", Files.readString(lib.file(id)));
             assertEquals("Story", lib.get(id).title());
             assertEquals(400, assertThrows(Problem.class, () -> lib.restore(
-                    Files.writeString(lib.staging.resolve("bad.mp3"), "x"), UUID.randomUUID().toString(), " ", 1, "2022-01-01T00:00:00Z", "import", "", null)).status);
+                    Files.writeString(root.resolve("bad.mp3"), "x"), UUID.randomUUID().toString(), " ", 1, "2022-01-01T00:00:00Z", "import", "", null)).status);
             assertEquals(400, assertThrows(Problem.class, () -> lib.restore(
-                    Files.writeString(lib.staging.resolve("bad2.mp3"), "x"), "../escape", "Title", 1, "2022-01-01T00:00:00Z", "import", "", null)).status);
+                    Files.writeString(root.resolve("bad2.mp3"), "x"), "../escape", "Title", 1, "2022-01-01T00:00:00Z", "import", "", null)).status);
         }
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
             var item = lib.get(id);
@@ -97,8 +97,8 @@ class LibraryTest {
             Files.delete(audio);
             Files.writeString(audio, "blocked");
             String id = UUID.randomUUID().toString();
-            assertThrows(java.io.IOException.class, () -> lib.restore(
-                    Files.writeString(lib.staging.resolve("incoming.mp3"), "audio"), id, "Story", 1, "2020-01-01T00:00:00Z", "import", "", null));
+            assertThrows(LibraryException.class, () -> lib.restore(
+                    Files.writeString(root.resolve("incoming.mp3"), "audio"), id, "Story", 1, "2020-01-01T00:00:00Z", "import", "", null));
             assertFalse(Files.exists(lib.file(id)));
             Files.delete(audio);
             Files.createDirectory(audio);
@@ -106,21 +106,21 @@ class LibraryTest {
         }
     }
     @Test void marksUncertainJobsInterruptedAndPreservesAudio() throws Exception {
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
-            lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 10, "import");
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
+            lib.publish(Files.writeString(root.resolve("audio.mp3"), "audio"), "Story", 10, "import");
             jobs.save(new LinkedHashMap<>(Map.of("id", "job", "stage", "COMMITTING")));
         }
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             assertEquals("INTERRUPTED", jobs.list().get(0).get("stage"));
             assertTrue(jobs.list().get(0).get("error").toString().contains("before retrying"));
             assertEquals(1, lib.list("").size());
         }
     }
     @Test void interruptedLibraryDownloadDoesNotClaimTonieUpload() throws Exception {
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             jobs.save(new LinkedHashMap<>(Map.of("id", "download", "mode", "library", "stage", "DOWNLOADING")));
         }
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             assertEquals("INTERRUPTED", jobs.list().get(0).get("stage"));
             assertTrue(jobs.list().get(0).get("error").toString().contains("library"));
             assertFalse(jobs.list().get(0).get("error").toString().contains("Tonie"));
@@ -129,7 +129,7 @@ class LibraryTest {
     @Test void recoversDeletionInterruptedBeforeMetadataCommit() throws Exception {
         String id;
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            id = lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 10, "import").id();
+            id = lib.publish(Files.writeString(root.resolve("audio.mp3"), "audio"), "Story", 10, "import").id();
             Files.move(lib.file(id), root.resolve(id + ".deleting"));
         }
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) { assertTrue(Files.exists(lib.file(id))); }
@@ -137,7 +137,7 @@ class LibraryTest {
     @Test void completesDeletionInterruptedAfterMetadataCommit() throws Exception {
         String id;
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
-            id = lib.publish(Files.writeString(lib.staging.resolve("audio.mp3"), "audio"), "Story", 10, "import").id();
+            id = lib.publish(Files.writeString(root.resolve("audio.mp3"), "audio"), "Story", 10, "import").id();
             Files.move(lib.file(id), root.resolve(id + ".deleting"));
             Files.delete(root.resolve("records").resolve("audio").resolve(id + ".json"));
         }
@@ -161,15 +161,15 @@ class LibraryTest {
         }
     }
     @Test void refusesSecondBackendWithoutInterruptingTheFirstAndReleasesItsLock() throws Exception {
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
-            Path working = Files.writeString(lib.staging.resolve("active-download.part"), "working");
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
+            Path working = Files.writeString(root.resolve("active-download.part"), "working");
             jobs.save(new LinkedHashMap<>(Map.of("id", "active", "stage", "DOWNLOADING")));
             var error = assertThrows(java.io.IOException.class, () -> new LibraryService(TestStorybookProperties.withData(root), mapper()));
             assertTrue(error.getMessage().contains("already open"));
             assertTrue(Files.exists(working));
             assertEquals("DOWNLOADING", jobs.list().get(0).get("stage"));
         }
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             assertEquals("INTERRUPTED", jobs.list().get(0).get("stage"));
         }
     }
@@ -178,8 +178,8 @@ class LibraryTest {
             Path audio = root.resolve("records").resolve("audio");
             Files.delete(audio);
             Files.writeString(audio, "blocked");
-            Path incoming = Files.writeString(lib.staging.resolve("incoming.mp3"), "audio");
-            assertThrows(java.io.IOException.class, () -> lib.publish(incoming, "Story", 1, "import"));
+            Path incoming = Files.writeString(root.resolve("incoming.mp3"), "audio");
+            assertThrows(LibraryException.class, () -> lib.publish(incoming, "Story", 1, "import"));
             Files.delete(audio);
             Files.createDirectory(audio);
             assertTrue(lib.list("").isEmpty());
@@ -190,7 +190,7 @@ class LibraryTest {
     }
     @Test void existingDatabaseFileDoesNotPreventFileStoreInitialization() throws Exception {
         Path oldFile = Files.writeString(root.resolve("library.db"), "old data");
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             assertTrue(lib.list("").isEmpty());
             assertTrue(jobs.list().isEmpty());
             assertEquals("old data", Files.readString(oldFile));
@@ -199,7 +199,7 @@ class LibraryTest {
     @Test void failsOnCorruptRecordInsteadOfHidingIt() throws Exception {
         try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper())) {
             Files.writeString(root.resolve("records").resolve("audio").resolve("bad.json"), "null");
-            assertThrows(FileStore.Failure.class, () -> lib.list(""));
+            assertThrows(LibraryException.class, () -> lib.list(""));
         }
     }
     @Test void initializesMissingAudioDirectoryAndPreservesUnindexedAudio() throws Exception {
@@ -213,12 +213,12 @@ class LibraryTest {
         assertEquals("audio", Files.readString(root.resolve("recovery").resolve(id + ".mp3")));
     }
     @Test void retainsLatestJobOrderAcrossRestarts() throws Exception {
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             jobs.save(new LinkedHashMap<>(Map.of("id", "first", "stage", "COMPLETE")));
             jobs.save(new LinkedHashMap<>(Map.of("id", "second", "stage", "COMPLETE")));
             jobs.save(new LinkedHashMap<>(Map.of("id", "first", "stage", "COMPLETE")));
         }
-        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(lib)) {
+        try (LibraryService lib = new LibraryService(TestStorybookProperties.withData(root), mapper()); JobTestSupport jobs = new JobTestSupport(root)) {
             assertEquals(List.of("first", "second"), jobs.list().stream().map(j -> j.get("id")).toList());
         }
     }

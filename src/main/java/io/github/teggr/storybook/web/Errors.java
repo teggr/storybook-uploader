@@ -2,7 +2,7 @@ package io.github.teggr.storybook.web;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 
-import io.github.teggr.storybook.library.internal.FileStore;
+import io.github.teggr.storybook.library.LibraryException;
 import io.github.teggr.storybook.utils.problems.Problem;
 
 import java.io.IOException;
@@ -81,7 +81,7 @@ public class Errors extends ResponseEntityExceptionHandler {
         } else {
             LOG.error("Request failed: {}", error.getClass().getName(), error);
             status = 502;
-            message = error instanceof IOException && !(error instanceof FileStore.Failure)
+            message = !(error instanceof LibraryException) && error instanceof IOException
                     ? Objects.toString(error.getMessage(), "Media service request failed.")
                     : "The backend could not complete this request. Check its log.";
         }

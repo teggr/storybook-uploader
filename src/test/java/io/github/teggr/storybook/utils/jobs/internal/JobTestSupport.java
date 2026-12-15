@@ -6,16 +6,16 @@ import io.github.teggr.storybook.utils.storage.FileStorage;
 
 import static io.github.teggr.storybook.migrate.TestJson.mapper;
 
-import io.github.teggr.storybook.library.internal.LibraryService;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Path;
 
 public final class JobTestSupport implements AutoCloseable {
     private final JobStore store;
     private final JobsService jobs;
 
-    public JobTestSupport(LibraryService library) throws Exception {
-        store = new JobStore(new FileStorage(TestStorybookProperties.withData(library.root)), mapper());
+    public JobTestSupport(Path dataRoot) throws Exception {
+        store = new JobStore(new FileStorage(TestStorybookProperties.withData(dataRoot)), mapper());
         jobs = new JobsService(store, new AudioJobRecovery());
     }
 

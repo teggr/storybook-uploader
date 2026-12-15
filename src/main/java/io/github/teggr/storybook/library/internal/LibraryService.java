@@ -3,8 +3,8 @@ package io.github.teggr.storybook.library.internal;
 import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.Library;
+import io.github.teggr.storybook.library.LibraryException;
 import io.github.teggr.storybook.utils.problems.Problem;
-import io.github.teggr.storybook.utils.storage.FileCleanup;
 import io.github.teggr.storybook.utils.storage.FileStorage;
 
 import java.io.*;
@@ -21,11 +21,11 @@ import tools.jackson.databind.ObjectMapper;
 public class LibraryService implements AutoCloseable, Library {
     private final FileStore store;
     private final FileChannel directoryLock;
-    public final Path root, staging;
+    private final Path root;
+
     public LibraryService(StorybookProperties properties, ObjectMapper mapper) throws Exception {
         this.root = properties.dataDirectory().normalize();
-        staging = this.root.resolve("staging");
-        Files.createDirectories(staging);
+        Files.createDirectories(root);
         directoryLock = FileChannel.open(this.root.resolve(".library.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         try {
             try {
@@ -33,7 +33,11 @@ public class LibraryService implements AutoCloseable, Library {
             } catch (OverlappingFileLockException e) {
                 throw new IOException("This audio library is already open in another backend.", e);
             }
-            store = new FileStore(new FileStorage(properties), mapper);
+            try {
+                store = new FileStore(new FileStorage(properties), mapper);
+            } catch (FileStore.Failure e) {
+                throw new LibraryException(e);
+            }
             initialize();
         } catch (Exception e) {
             try { directoryLock.close(); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
@@ -48,10 +52,6 @@ public class LibraryService implements AutoCloseable, Library {
                 if (exists) Files.move(p, file(id), StandardCopyOption.REPLACE_EXISTING);
                 else Files.delete(p);
             }
-        }
-       
-        try (var entries = Files.list(staging)) {
-            for (Path p : entries.toList()) FileCleanup.clean(p);
         }
         // A crash between moving a completed file and committing its metadata leaves an orphan.
         Set<String> known = new HashSet<>();
@@ -83,6 +83,7 @@ public class LibraryService implements AutoCloseable, Library {
  */
 @Override
 public  synchronized List<Audio> list(String search, String sort) throws IOException {
+    return withStore(() -> {
         Comparator<Audio> recent = Comparator.comparing(Audio::created).reversed().thenComparing(Audio::id);
         Comparator<Audio> order = switch (sort) {
             case "", "recent" -> recent;
@@ -98,6 +99,7 @@ public  synchronized List<Audio> list(String search, String sort) throws IOExcep
         }
         result.sort(order);
         return result;
+    });
     }
     private static String asciiCaseFold(String value) {
         StringBuilder result = new StringBuilder(value.length());
@@ -138,8 +140,11 @@ public  synchronized Audio publish(Path mp3, String title, double duration, Stri
         Path target = file(id);
         Files.move(mp3, target, StandardCopyOption.ATOMIC_MOVE);
         try {
-            store.saveAudio(new FileStore.StoredAudio(id, title, duration, a.bytes(), a.created(), source, creator, null));
-        } catch (IOException e) {
+            withStore(() -> {
+                store.saveAudio(new FileStore.StoredAudio(id, title, duration, a.bytes(), a.created(), source, creator, null));
+                return null;
+            });
+        } catch (IOException | LibraryException e) {
             try { Files.delete(target); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
@@ -155,13 +160,16 @@ public  synchronized Audio restore(Path mp3, String id, String title, double dur
         if (title.isBlank() || title.length() > 200) throw new Problem(400, "Audio titles must contain 1-200 characters.");
         if (created.isBlank() || created.length() > 64) throw new Problem(400, "The created timestamp must contain 1-64 characters.");
         if (source.length() > 2048 || creator.length() > 512) throw new Problem(400, "The source or creator is too long.");
-        if (store.audio(id) != null || Files.exists(target))
+        if (withStore(() -> store.audio(id)) != null || Files.exists(target))
             throw new Problem(409, "Audio " + id + " is already in the library.");
         long bytes = Files.size(mp3);
         Files.move(mp3, target, StandardCopyOption.ATOMIC_MOVE);
         try {
-            store.saveAudio(new FileStore.StoredAudio(id, title, duration, bytes, created, source, creator, artwork));
-        } catch (IOException e) {
+            withStore(() -> {
+                store.saveAudio(new FileStore.StoredAudio(id, title, duration, bytes, created, source, creator, artwork));
+                return null;
+            });
+        } catch (IOException | LibraryException e) {
             try { Files.delete(target); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
@@ -173,10 +181,13 @@ public  synchronized Audio restore(Path mp3, String id, String title, double dur
     @Override
     public synchronized void saveArtwork(String id, byte[] bytes) throws IOException {
         file(id);
-        FileStore.StoredAudio item = store.audio(id);
+        FileStore.StoredAudio item = withStore(() -> store.audio(id));
         if (item == null) throw new Problem(404, "Audio was not found in the library.");
-        store.saveAudio(new FileStore.StoredAudio(item.id(), item.title(), item.duration(), item.bytes(),
-                item.created(), item.source(), item.creator(), bytes));
+        withStore(() -> {
+            store.saveAudio(new FileStore.StoredAudio(item.id(), item.title(), item.duration(), item.bytes(),
+                    item.created(), item.source(), item.creator(), bytes));
+            return null;
+        });
     }
     /** (non-Javadoc)
      * @see io.github.teggr.storybook.library.Library#artwork(java.lang.String)
@@ -184,7 +195,7 @@ public  synchronized Audio restore(Path mp3, String id, String title, double dur
     @Override
     public synchronized byte[] artwork(String id) throws IOException {
         file(id);
-        FileStore.StoredAudio item = store.audio(id);
+        FileStore.StoredAudio item = withStore(() -> store.audio(id));
         if (item == null) throw new Problem(404, "Audio was not found in the library.");
         byte[] bytes = item.artwork();
         if (bytes == null) throw new Problem(404, "Artwork is not available.");
@@ -199,8 +210,11 @@ public  synchronized Audio restore(Path mp3, String id, String title, double dur
         Path original = file(id), tombstone = root.resolve(id + ".deleting");
         Files.move(original, tombstone);
         try {
-            store.deleteAudio(id);
-        } catch (IOException e) {
+            withStore(() -> {
+                store.deleteAudio(id);
+                return null;
+            });
+        } catch (IOException | LibraryException e) {
             try { Files.move(tombstone, original); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
@@ -209,5 +223,18 @@ public  synchronized Audio restore(Path mp3, String id, String title, double dur
     
     public synchronized void close() throws Exception {
         directoryLock.close();
+    }
+
+    @FunctionalInterface
+    private interface StoreOperation<T> {
+        T run() throws IOException;
+    }
+
+    private static <T> T withStore(StoreOperation<T> operation) throws IOException {
+        try {
+            return operation.run();
+        } catch (FileStore.Failure e) {
+            throw new LibraryException(e);
+        }
     }
 }

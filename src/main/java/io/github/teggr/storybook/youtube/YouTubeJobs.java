@@ -1,8 +1,9 @@
 package io.github.teggr.storybook.youtube;
 
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.library.internal.FileStore;
-import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.library.Library;
+import io.github.teggr.storybook.library.LibraryException;
+import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.utils.jobs.Job;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.utils.media.Mp3Audio;
@@ -20,12 +21,14 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class YouTubeJobs {
-    private final LibraryService library;
+    private final Library library;
+    private final Path stagingRoot;
     private final MediaTools media;
     private final Mp3Audio mp3Audio;
 
-    public YouTubeJobs(LibraryService library, MediaTools media, Mp3Audio mp3Audio) {
+    public YouTubeJobs(Library library, StorybookProperties properties, MediaTools media, Mp3Audio mp3Audio) {
         this.library = library;
+        this.stagingRoot = properties.dataDirectory().resolve("youtube");
         this.media = media;
         this.mp3Audio = mp3Audio;
     }
@@ -77,7 +80,8 @@ public class YouTubeJobs {
                 if (cancelled) throw new InterruptedException("Job cancelled");
                 context.update("PREVIEWING", -1);
                 MediaTools.Preview preview = media.preview(url);
-                staging = Files.createTempDirectory(library.staging, "download-");
+                Files.createDirectories(stagingRoot);
+                staging = Files.createTempDirectory(stagingRoot, "download-");
                 Path mp3 = media.download(preview, staging, context::update);
                 context.update("SAVING", -1);
                 double duration = mp3Audio.probe(mp3);
@@ -100,7 +104,7 @@ public class YouTubeJobs {
 
         @Override
         public String failureMessage(Exception e, String stage) {
-            return e instanceof Problem || e instanceof IOException && !(e instanceof FileStore.Failure)
+            return !(e instanceof LibraryException) && (e instanceof Problem || e instanceof IOException)
                     ? Objects.toString(e.getMessage(), "The operation failed.")
                     : "The operation failed. Check the backend log.";
         }

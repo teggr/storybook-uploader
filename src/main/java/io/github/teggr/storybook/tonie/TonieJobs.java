@@ -1,8 +1,8 @@
 package io.github.teggr.storybook.tonie;
 
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.library.internal.FileStore;
-import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.library.Library;
+import io.github.teggr.storybook.library.LibraryException;
 import io.github.teggr.storybook.utils.Values;
 import io.github.teggr.storybook.utils.jobs.Job;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
@@ -16,10 +16,10 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class TonieJobs {
-    private final LibraryService library;
+    private final Library library;
     private final Tonies tonies;
 
-    public TonieJobs(LibraryService library, Tonies tonies) {
+    public TonieJobs(Library library, Tonies tonies) {
         this.library = library;
         this.tonies = tonies;
     }
@@ -87,7 +87,7 @@ public class TonieJobs {
         @Override
         public String failureMessage(Exception e, String stage) {
             boolean remote = Set.of("UPLOADING", "COMMITTING", "VERIFYING").contains(stage);
-            String message = e instanceof Problem || e instanceof IOException && !(e instanceof FileStore.Failure)
+            String message = !(e instanceof LibraryException) && (e instanceof Problem || e instanceof IOException)
                     ? Objects.toString(e.getMessage(), "The operation failed.")
                     : "The operation failed. Check the backend log.";
             return message + (remote ? " Check the Tonie's chapters before retrying; the remote outcome may be uncertain." : "");
