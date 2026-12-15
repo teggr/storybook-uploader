@@ -21,7 +21,7 @@ import static j2html.TagCreator.*;
 public class StoryPageComponent implements HtmlComponent {
     @Override
     public DomContent render(RenderContext context) {
-        StoryController.Page page = context.require("page", StoryController.Page.class);
+        StoryPage page = context.require("page", StoryPage.class);
         String title = switch (page.tab()) {
             case "tonies" -> "Creative Tonies";
             case "library" -> "Your library";
@@ -66,14 +66,14 @@ public class StoryPageComponent implements HtmlComponent {
                                 iff(!message.isEmpty() && !"import".equals(page.tab()),
                                         p(message).attr("role", "status").withClass("body")),
                                 iff(!page.notice().isEmpty(), p(page.notice()).attr("role", "alert").withClass("notice")),
-                                StoryJobsComponent.renderPanel(new StoryController.JobPanel(page.tab(), page.flow(),
+                                StoryJobsComponent.renderPanel(new StoryPage.JobPanel(page.tab(), page.flow(),
                                         page.csrf(), page.jobs())),
                                 content,
                                 p("Your MP3s stay in your local library. Upload only audio you have permission to use.")
                                         .withClass("footnote")))).withLang("en"));
     }
 
-    private DomContent account(StoryController.Page p) {
+    private DomContent account(StoryPage p) {
         return div(h2(p.configured() ? "Change Tonie account" : "Connect your Tonie account"),
                 p("Your credentials are stored in plaintext on this computer.").withClass("body"),
                 action(p, "account",
@@ -87,7 +87,7 @@ public class StoryPageComponent implements HtmlComponent {
                 iff(p.configured(), a("Cancel").withHref(url(p, "tonies")).withClass("button"))).withClass("card");
     }
 
-    private DomContent youtube(StoryController.Page p) {
+    private DomContent youtube(StoryPage p) {
         var left = div(h2("Bring a new story home"),
                 action(p, "preview",
                         label("Video link").withFor("video-url"),
@@ -114,7 +114,7 @@ public class StoryPageComponent implements HtmlComponent {
                         .withClass("card")).withClass("columns");
     }
 
-    private DomContent library(StoryController.Page p) {
+    private DomContent library(StoryPage p) {
         var filters = form(hidden("flow", p.flow().id),
                         div(div(label("Search your saved stories").withFor("search"),
                                         input().withId("search").withName("q").withValue(p.query()).attr("maxlength", "200")),
@@ -157,7 +157,7 @@ public class StoryPageComponent implements HtmlComponent {
         return each(filters, items);
     }
 
-    private DomContent importPage(StoryController.Page p, boolean imported) {
+    private DomContent importPage(StoryPage p, boolean imported) {
         if (imported) {
             return div(h2("MP3 saved to your library."),
                     p("Your story is ready.").withClass("body"),
@@ -174,7 +174,7 @@ public class StoryPageComponent implements HtmlComponent {
                 .withId("import-form").attr("enctype", "multipart/form-data").withClass("card");
     }
 
-    private DomContent tonies(StoryController.Page p) {
+    private DomContent tonies(StoryPage p) {
         var characters = div(h2("Your characters"),
                 p(p.tonies().isEmpty() ? "No Creative Tonies were found for this account." : "Choose a Creative Tonie.")
                         .withClass("body"),
@@ -201,7 +201,7 @@ public class StoryPageComponent implements HtmlComponent {
         return div(left, review(p)).withClass("columns");
     }
 
-    private DomContent chapterList(StoryController.Page p) {
+    private DomContent chapterList(StoryPage p) {
         Map<String, Object> destination = p.destination();
         List<?> chapters = chapters(destination);
         var card = div(h2("On " + Values.text(destination, "name"))).withClass("card");
@@ -224,7 +224,7 @@ public class StoryPageComponent implements HtmlComponent {
                 a("+ From YouTube").withHref(url(p, "youtube")).withClass("button primary"));
     }
 
-    private DomContent review(StoryController.Page p) {
+    private DomContent review(StoryPage p) {
         var card = div(h2("Your next story"), p("Everything in one place before you upload.").withClass("body"))
                 .withClass("card");
         if (p.destination() == null || p.audio() == null && p.preview() == null)
@@ -267,12 +267,12 @@ public class StoryPageComponent implements HtmlComponent {
         return input().withType("hidden").withName(name).withValue(value);
     }
 
-    private static FormTag action(StoryController.Page page, String path, DomContent... content) {
+    private static FormTag action(StoryPage page, String path, DomContent... content) {
         return form(hidden("flow", page.flow().id), hidden(page.csrf().getParameterName(), page.csrf().getToken()),
                 each(content)).withMethod("post").withAction("/stories/" + path);
     }
 
-    private static DomContent linkTo(StoryController.Page p, String tab, String label) {
+    private static DomContent linkTo(StoryPage p, String tab, String label) {
         boolean current = tab.equals(p.tab());
         boolean account = "tonies".equals(tab) && "account".equals(p.tab());
         var link = a(label).withHref(url(p, tab)).withClass(current || account ? "active" : "");
@@ -280,7 +280,7 @@ public class StoryPageComponent implements HtmlComponent {
         return link;
     }
 
-    private static String url(StoryController.Page page, String tab) {
+    private static String url(StoryPage page, String tab) {
         return "/stories/" + tab + "?flow=" + page.flow().id;
     }
 

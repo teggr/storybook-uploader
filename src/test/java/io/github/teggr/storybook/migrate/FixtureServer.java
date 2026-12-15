@@ -24,12 +24,17 @@ import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.web.Errors;
-import io.github.teggr.storybook.web.StoryController;
 import io.github.teggr.storybook.web.StoryJobsComponent;
+import io.github.teggr.storybook.web.StoryPageExceptionHandler;
 import io.github.teggr.storybook.web.StoryPageComponent;
+import io.github.teggr.storybook.web.StoryPageSupport;
 import io.github.teggr.storybook.web.HomeController;
 import io.github.teggr.storybook.web.config.WebConfiguration;
 import io.github.teggr.storybook.web.library.LibraryController;
+import io.github.teggr.storybook.web.library.LibraryPagesController;
+import io.github.teggr.storybook.web.tonie.ToniePagesController;
+import io.github.teggr.storybook.web.youtube.YouTubePagesController;
+import io.github.teggr.storybook.web.jobs.JobsController;
 import io.github.teggr.storybook.web.security.LoginComponent;
 import io.github.teggr.storybook.web.security.LoginController;
 import io.github.teggr.storybook.web.security.LogoutComponent;
@@ -145,7 +150,9 @@ final class FixtureServer implements AutoCloseable {
                     classes = {MediaTools.class, TonieService.class}))
     @Import({SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
-            StoryController.class, StoryPageComponent.class, StoryJobsComponent.class,
+            StoryPageComponent.class, StoryJobsComponent.class,
+            StoryPageSupport.class, StoryPageExceptionHandler.class, LibraryPagesController.class,
+            ToniePagesController.class, YouTubePagesController.class, JobsController.class,
             YouTubeController.class,
             LibraryController.class, HomeController.class})
     static class FixtureConfiguration {}

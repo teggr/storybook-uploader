@@ -5,7 +5,7 @@ import io.github.teggr.j2html.toolkit.templates.HtmlTemplate;
 import io.github.teggr.j2html.toolkit.templates.RenderContext;
 import io.github.teggr.storybook.utils.Values;
 import io.github.teggr.storybook.utils.jobs.Protocol;
-import io.github.teggr.storybook.web.StoryController.JobPanel;
+import io.github.teggr.storybook.web.StoryPage.JobPanel;
 
 import java.util.Map;
 import j2html.tags.DomContent;
@@ -19,10 +19,10 @@ import static j2html.TagCreator.*;
 public class StoryJobsComponent implements HtmlComponent {
     @Override
     public DomContent render(RenderContext context) {
-        return renderPanel(context.require("panel", StoryController.JobPanel.class));
+        return renderPanel(context.require("panel", StoryPage.JobPanel.class));
     }
 
-    static DomContent renderPanel(StoryController.JobPanel panel) {
+    static DomContent renderPanel(StoryPage.JobPanel panel) {
         Map<String, Object> job = panel.jobs().isEmpty() ? Map.of() : panel.jobs().get(0);
         String id = Values.text(job, "id"), stage = Values.text(job, "stage");
         boolean youtubeLibraryJob = "youtube".equals(panel.tab())
