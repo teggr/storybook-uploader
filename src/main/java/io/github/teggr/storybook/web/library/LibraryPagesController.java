@@ -31,7 +31,7 @@ public class LibraryPagesController {
         this.pages = pages;
     }
 
-    @GetMapping("/stories/library")
+    @GetMapping("/library")
     String library(@RequestParam("flow") String id,
                    @RequestParam(value = "q", defaultValue = "") String query,
                    @RequestParam(value = "sort", defaultValue = "recent") String sort,
@@ -42,7 +42,7 @@ public class LibraryPagesController {
                 query, sort, "", model);
     }
 
-    @GetMapping("/stories/import")
+    @GetMapping("/library/import")
     String importPage(@RequestParam("flow") String id,
                       @RequestParam(value = "imported", defaultValue = "false") boolean imported,
                       HttpSession session, CsrfToken csrf, Model model) throws Exception {
@@ -51,7 +51,7 @@ public class LibraryPagesController {
         return pages.show("import", flow, csrf, List.of(), null, List.of(), "", "recent", "", model);
     }
 
-    @PostMapping("/stories/import")
+    @PostMapping("/library/import")
     String importAudio(@RequestParam("flow") String id,
                        @RequestParam(value = "file", required = false) MultipartFile file,
                        HttpSession session) throws Exception {
@@ -61,7 +61,7 @@ public class LibraryPagesController {
         return StoryPageSupport.redirect("import", flow) + "&imported=true";
     }
 
-    @PostMapping("/stories/select-audio")
+    @PostMapping("/library/select-audio")
     String selectAudio(@RequestParam("flow") String id, @RequestParam("audio") String audioId,
                        HttpSession session) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
@@ -74,7 +74,7 @@ public class LibraryPagesController {
         return StoryPageSupport.redirect("tonies", flow);
     }
 
-    @PostMapping("/stories/delete-audio")
+    @PostMapping("/library/delete-audio")
     String deleteAudio(@RequestParam("flow") String id, @RequestParam("audio") String audioId,
                        HttpSession session, RedirectAttributes redirect) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);

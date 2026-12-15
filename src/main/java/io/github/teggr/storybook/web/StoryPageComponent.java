@@ -56,7 +56,7 @@ public class StoryPageComponent implements HtmlComponent {
                         link().withRel("stylesheet").withHref("/assets/app.css"),
                         script().withSrc("/webjars/htmx.org/2.0.10/dist/htmx.min.js").attr("defer", ""),
                         script().withSrc("/assets/storybook.js").attr("defer", "")),
-                body(header(a("storybook").withClass("brand").withHref("/stories"),
+                body(header(a("storybook").withClass("brand").withHref("/"),
                                 nav(linkTo(page, "library", "Library"), linkTo(page, "tonies", "Tonies"),
                                         linkTo(page, "import", "Import MP3"), linkTo(page, "youtube", "YouTube"),
                                         form(hidden(page.csrf().getParameterName(), page.csrf().getToken()),
@@ -76,7 +76,7 @@ public class StoryPageComponent implements HtmlComponent {
     private DomContent account(StoryPage p) {
         return div(h2(p.configured() ? "Change Tonie account" : "Connect your Tonie account"),
                 p("Your credentials are stored in plaintext on this computer.").withClass("body"),
-                action(p, "account",
+                action(p, "tonies/account",
                         label("Tonie username").withFor("tonie-username"),
                         input().withType("text").withId("tonie-username").withName("username")
                                 .attr("inputmode", "email").attr("autocomplete", "username").attr("maxlength", "320").isRequired(),
@@ -89,7 +89,7 @@ public class StoryPageComponent implements HtmlComponent {
 
     private DomContent youtube(StoryPage p) {
         var left = div(h2("Bring a new story home"),
-                action(p, "preview",
+                action(p, "youtube/preview",
                         label("Video link").withFor("video-url"),
                         input().withType("url").withId("video-url").withName("url")
                                 .withValue(p.preview() == null ? "" : p.preview().url()).isRequired(),
@@ -99,10 +99,10 @@ public class StoryPageComponent implements HtmlComponent {
                                 .withClass("body")).withClass("card");
         MediaTools.Preview preview = p.preview();
         if (preview != null) {
-            left.with(div(img().withSrc("/stories/media/thumbnail?id=" + preview.id()).withAlt("Video preview")
+            left.with(div(img().withSrc("/youtube/media/thumbnail?id=" + preview.id()).withAlt("Video preview")
                             .withClass("video-artwork"),
                     h3(preview.title()), p(preview.creator() + " | " + duration(preview.duration())).withClass("body"),
-                    div(action(p, "download", button("Save to library").withType("submit").withCondDisabled(p.busy()))
+                    div(action(p, "youtube/download", button("Save to library").withType("submit").withCondDisabled(p.busy()))
                                             .withClass("inline-form")).withClass("actions"))
                     .withId("video-selection"));
         }
@@ -123,7 +123,7 @@ public class StoryPageComponent implements HtmlComponent {
                                                 option("Title").withValue("title").withCondSelected("title".equals(p.sort())))
                                                 .withId("sort").withName("sort"))).withClass("columns"),
                         button("Search library").withType("submit"))
-                        .withMethod("get").withAction("/stories/library").withClass("card");
+                        .withMethod("get").withAction("/library").withClass("card");
         var items = div();
         if (p.audioItems().isEmpty()) {
             if (p.query().isBlank()) {
@@ -138,17 +138,17 @@ public class StoryPageComponent implements HtmlComponent {
         }
         for (Audio item : p.audioItems()) {
             var artwork = item.artwork()
-                    ? img().withSrc("/stories/media/artwork/" + item.id()).withAlt("").withClass("artwork")
+                    ? img().withSrc("/library/media/artwork/" + item.id()).withAlt("").withClass("artwork")
                     : img().withSrc("/assets/fallback.svg").withAlt("").withClass("artwork");
             var summary = div(artwork, div(h3(item.title()),
                     p((item.creator().isEmpty() ? "" : item.creator() + " | ") + duration(item.duration())
                             + " | " + item.created().substring(0, Math.min(10, item.created().length()))).withClass("body")))
                     .withClass("story-summary");
             var controls = div(
-                    audio().withSrc("/stories/media/audio/" + item.id()).withPreload("none").isControls(),
-                    action(p, "select-audio", hidden("audio", item.id()),
+                    audio().withSrc("/library/media/audio/" + item.id()).withPreload("none").isControls(),
+                    action(p, "library/select-audio", hidden("audio", item.id()),
                             button("Add to Tonie").withClass("primary").withType("submit")).withClass("inline-form"),
-                    action(p, "delete-audio", hidden("audio", item.id()),
+                    action(p, "library/delete-audio", hidden("audio", item.id()),
                             button("Delete saved MP3").withType("submit").withCondDisabled(p.busy()))
                             .attr("onsubmit", "return confirm('Delete this saved MP3? Chapters already on Tonies are kept.')")
                             .withClass("inline-form")).withClass("actions");
@@ -165,7 +165,7 @@ public class StoryPageComponent implements HtmlComponent {
                             a("Import another").withHref(url(p, "import")).withClass("button"))
                             .withClass("actions")).withClass("card");
         }
-        return action(p, "import",
+        return action(p, "library/import",
                 label("Choose an MP3 (up to 250 MiB)").withFor("mp3"),
                 input().withId("mp3").withName("file").withType("file")
                         .withAccept(".mp3,audio/mpeg").isRequired(),
@@ -187,7 +187,7 @@ public class StoryPageComponent implements HtmlComponent {
             var tile = div(div(div(h3(Values.text(tonie, "name")),
                                     p(chapters(tonie).size() + " stories | " + duration(number(tonie, "remaining")) + " free")
                                             .withClass("body")),
-                            action(p, "select-tonie", hidden("tonie", key),
+                            action(p, "tonies/select-tonie", hidden("tonie", key),
                                     button(selected ? "Selected" : "Choose").withType("submit"))).withClass("row"),
                     p((int) number(tonie, "slots") + " chapter slots available").withClass("footnote"))
                     .withClass(selected ? "tonie selected" : "tonie");
@@ -213,7 +213,7 @@ public class StoryPageComponent implements HtmlComponent {
                                     p(duration(number(chapter, "duration"))
                                             + (Boolean.TRUE.equals(chapter.get("transcoding")) ? " | Processing" : ""))
                                             .withClass("body")),
-                            action(p, "delete-chapter", hidden("tonie", Values.text(destination, "key")),
+                            action(p, "tonies/delete-chapter", hidden("tonie", Values.text(destination, "key")),
                                     hidden("revision", Values.text(destination, "revision")), hidden("position", Integer.toString(i)),
                                     button("Delete chapter").withType("submit").withCondDisabled(p.busy()))
                                     .attr("onsubmit", "return confirm('Delete this chapter? Other chapters are kept.')"))
@@ -246,7 +246,7 @@ public class StoryPageComponent implements HtmlComponent {
         return card.with(h3(title), p(duration(length)).withClass("body"),
                 label("Destination"), p(Values.text(destination, "name") + " | "
                         + duration(number(destination, "remaining")) + " available").withClass("body"),
-                action(p, "upload", hidden("tonie", Values.text(destination, "key")), hidden("source", source),
+                action(p, "tonies/upload", hidden("tonie", Values.text(destination, "key")), hidden("source", source),
                         hidden("revision", Values.text(destination, "revision")),
                         label("Chapter title").withFor("chapter-title"),
                         input().withId("chapter-title").withName("title").withValue(title).attr("maxlength", "200").isRequired(),
@@ -269,7 +269,7 @@ public class StoryPageComponent implements HtmlComponent {
 
     private static FormTag action(StoryPage page, String path, DomContent... content) {
         return form(hidden("flow", page.flow().id), hidden(page.csrf().getParameterName(), page.csrf().getToken()),
-                each(content)).withMethod("post").withAction("/stories/" + path);
+                each(content)).withMethod("post").withAction("/" + path);
     }
 
     private static DomContent linkTo(StoryPage p, String tab, String label) {
@@ -281,7 +281,7 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private static String url(StoryPage page, String tab) {
-        return "/stories/" + tab + "?flow=" + page.flow().id;
+        return StoryPageSupport.pageUrl(tab, page.flow());
     }
 
     private static List<?> chapters(Map<String, Object> tonie) {

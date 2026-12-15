@@ -23,13 +23,13 @@ public class LibraryController {
         this.library = library;
     }
 
-    @GetMapping("/stories/media/artwork/{*id}")
+    @GetMapping("/library/media/artwork/{*id}")
     public ResponseEntity<byte[]> artwork(@PathVariable("id") String id) throws Exception {
         return ResponseEntity.ok().header("Content-Type", "image/jpeg")
                 .header("Cache-Control", "private, max-age=3600").body(library.artwork(pathId(id)));
     }
 
-    @GetMapping("/stories/media/audio/{*id}")
+    @GetMapping("/library/media/audio/{*id}")
     public ResponseEntity<StreamingResponseBody> audio(HttpServletRequest request, @PathVariable("id") String id) throws Exception {
         id = pathId(id);
         Audio item = library.get(id);
@@ -69,7 +69,7 @@ public class LibraryController {
         return response.body("HEAD".equals(request.getMethod()) ? null : stream);
     }
 
-    @RequestMapping(value = "/stories/media/audio/{*id}", method = RequestMethod.HEAD)
+    @RequestMapping(value = "/library/media/audio/{*id}", method = RequestMethod.HEAD)
     public ResponseEntity<StreamingResponseBody> headAudio(HttpServletRequest request, @PathVariable("id") String id) throws Exception {
         return audio(request, id);
     }

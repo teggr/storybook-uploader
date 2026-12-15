@@ -15,7 +15,7 @@ if (previewForm && videoSelection) {
     let clearing;
     function clearPreview() {
         if (!clearing) {
-            clearing = fetch("/stories/clear-preview", {
+            clearing = fetch("/youtube/clear-preview", {
                 method: "POST", body: new FormData(previewForm), credentials: "same-origin", keepalive: true
             }).then(response => {
                 if (response.redirected && new URL(response.url).pathname === "/login") {
@@ -38,7 +38,8 @@ if (previewForm && videoSelection) {
         clearPreview().catch(error => { notice.textContent = error.message; });
     });
     document.addEventListener("click", function (event) {
-        const link = event.target.closest("a[href^='/stories/']");
+        const link = event.target.closest("a[href^='/library'], a[href^='/tonies'], " +
+            "a[href^='/youtube'], a[href^='/jobs']");
         if (!dirty || !link || event.defaultPrevented || event.button !== 0 ||
                 event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();

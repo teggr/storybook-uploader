@@ -38,7 +38,7 @@ public class ToniePagesController {
         this.pages = pages;
     }
 
-    @GetMapping("/stories/tonies")
+    @GetMapping("/tonies")
     String tonies(@RequestParam("flow") String id, HttpSession session, CsrfToken csrf,
                   Model model) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
@@ -63,14 +63,14 @@ public class ToniePagesController {
         return pages.show("tonies", flow, csrf, list, destination, List.of(), "", "recent", notice, model);
     }
 
-    @GetMapping("/stories/account")
+    @GetMapping("/tonies/account")
     String account(@RequestParam("flow") String id, HttpSession session, CsrfToken csrf,
                    Model model) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
         return pages.show("account", flow, csrf, List.of(), null, List.of(), "", "recent", "", model);
     }
 
-    @PostMapping("/stories/account")
+    @PostMapping("/tonies/account")
     String saveAccount(@RequestParam("flow") String id, @RequestParam("username") String username,
                        @RequestParam("password") String password, HttpSession session) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
@@ -82,7 +82,7 @@ public class ToniePagesController {
         return StoryPageSupport.redirect("tonies", flow);
     }
 
-    @PostMapping("/stories/select-tonie")
+    @PostMapping("/tonies/select-tonie")
     String selectTonie(@RequestParam("flow") String id, @RequestParam("tonie") String key,
                        HttpSession session) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
@@ -91,7 +91,7 @@ public class ToniePagesController {
         return StoryPageSupport.redirect("tonies", flow);
     }
 
-    @PostMapping("/stories/delete-chapter")
+    @PostMapping("/tonies/delete-chapter")
     String deleteChapter(@RequestParam("flow") String id, @RequestParam("tonie") String key,
                          @RequestParam("revision") String revision, @RequestParam("position") int position,
                          HttpSession session, RedirectAttributes redirect) throws Exception {
@@ -104,7 +104,7 @@ public class ToniePagesController {
         return StoryPageSupport.redirect("tonies", flow);
     }
 
-    @PostMapping("/stories/upload")
+    @PostMapping("/tonies/upload")
     String upload(@RequestParam("flow") String id, @RequestParam("title") String title,
                   @RequestParam("tonie") String key, @RequestParam("revision") String revision,
                   @RequestParam("position") int position, @RequestParam("source") String source,

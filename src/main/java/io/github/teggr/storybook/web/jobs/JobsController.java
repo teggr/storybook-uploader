@@ -23,7 +23,7 @@ public class JobsController {
         this.jobs = jobs;
     }
 
-    @GetMapping("/stories/jobs")
+    @GetMapping("/jobs")
     String jobFragment(@RequestParam("flow") String id,
                        @RequestParam(value = "tab", defaultValue = "tonies") String tab,
                        HttpSession session, CsrfToken csrf, Model model) throws Exception {
@@ -33,7 +33,7 @@ public class JobsController {
         return "story-jobs";
     }
 
-    @PostMapping("/stories/dismiss-job")
+    @PostMapping("/jobs/dismiss")
     String dismiss(@RequestParam("flow") String id, @RequestParam("job") String job,
                    @RequestParam("tab") String tab, HttpSession session) {
         StoryFlow flow = StoryFlow.require(session, id);

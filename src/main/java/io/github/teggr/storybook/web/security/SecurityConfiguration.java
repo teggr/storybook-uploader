@@ -34,7 +34,7 @@ public class SecurityConfiguration {
         String rememberMeKey = configuredRememberMeKey == null || configuredRememberMeKey.isBlank()
                 ? UUID.randomUUID().toString() : configuredRememberMeKey;
         http.authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/**", "/stories/media/**").authenticated()
+                .requestMatchers("/api/**", "/library/media/**", "/youtube/media/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/login", "/favicon.ico", "/app.css", "/**/*.css", "/**/*.js",
                         "/**/*.png", "/**/*.jpg", "/**/*.jpeg", "/**/*.svg", "/**/*.ico", "/**/*.gif",
                         "/**/*.webp", "/**/*.woff", "/**/*.woff2", "/**/*.ttf", "/**/*.eot", "/**/*.res",

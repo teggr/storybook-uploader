@@ -15,6 +15,13 @@ import org.springframework.ui.Model;
 
 @Component
 public class StoryPageSupport {
+    private static final Map<String, String> PAGE_PATHS = Map.of(
+            "library", "/library",
+            "tonies", "/tonies",
+            "import", "/library/import",
+            "youtube", "/youtube",
+            "account", "/tonies/account");
+
     private final LibraryService library;
     private final Credentials credentials;
     private final Jobs jobs;
@@ -52,6 +59,12 @@ public class StoryPageSupport {
     }
 
     public static String redirect(String tab, StoryFlow flow) {
-        return "redirect:/stories/" + tab + "?flow=" + flow.id;
+        return "redirect:" + pageUrl(tab, flow);
+    }
+
+    public static String pageUrl(String tab, StoryFlow flow) {
+        String path = tab == null ? null : PAGE_PATHS.get(tab);
+        if (path == null) throw new IllegalArgumentException("Invalid story page: " + tab);
+        return path + "?flow=" + flow.id;
     }
 }

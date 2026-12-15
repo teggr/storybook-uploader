@@ -34,14 +34,14 @@ public class YouTubePagesController {
         this.pages = pages;
     }
 
-    @GetMapping("/stories/youtube")
+    @GetMapping("/youtube")
     String youtube(@RequestParam("flow") String id, HttpSession session, CsrfToken csrf,
                    Model model) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
         return pages.show("youtube", flow, csrf, List.of(), null, List.of(), "", "recent", "", model);
     }
 
-    @PostMapping("/stories/preview")
+    @PostMapping("/youtube/preview")
     String preview(@RequestParam("flow") String id, @RequestParam("url") String url,
                    HttpSession session) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
@@ -61,7 +61,7 @@ public class YouTubePagesController {
         return StoryPageSupport.redirect("youtube", flow);
     }
 
-    @PostMapping("/stories/clear-preview")
+    @PostMapping("/youtube/clear-preview")
     @ResponseBody
     ResponseEntity<Void> clearPreview(@RequestParam("flow") String id, HttpSession session) {
         StoryFlow flow = StoryFlow.require(session, id);
@@ -73,7 +73,7 @@ public class YouTubePagesController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/stories/next-video")
+    @PostMapping("/youtube/next-video")
     String nextVideo(@RequestParam("flow") String id, HttpSession session) {
         StoryFlow flow = StoryFlow.require(session, id);
         synchronized (flow) {
@@ -86,7 +86,7 @@ public class YouTubePagesController {
         return StoryPageSupport.redirect("youtube", flow);
     }
 
-    @PostMapping("/stories/download")
+    @PostMapping("/youtube/download")
     String download(@RequestParam("flow") String id, HttpSession session) throws Exception {
         StoryFlow flow = StoryFlow.require(session, id);
         synchronized (flow) {

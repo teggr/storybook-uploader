@@ -104,7 +104,7 @@ public final class BrowserFixture {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try { app.close(); } catch (Exception e) { e.printStackTrace(); }
         }));
-        System.out.println("TEST FIXTURE ONLY at http://localhost:" + port + "/stories - all Tonie uploads are simulated.");
+        System.out.println("TEST FIXTURE ONLY at http://localhost:" + port + "/ - all Tonie uploads are simulated.");
         Thread.currentThread().join();
     }
 }

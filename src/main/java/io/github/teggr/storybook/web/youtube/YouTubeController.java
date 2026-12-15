@@ -23,7 +23,7 @@ public class YouTubeController {
         return media.preview(request.url()).view();
     }
 
-    @GetMapping({"/api/thumbnail", "/stories/media/thumbnail"})
+    @GetMapping({"/api/thumbnail", "/youtube/media/thumbnail"})
     public ResponseEntity<byte[]> thumbnail(@RequestParam(value = "id", required = false) String id) throws Exception {
         return ResponseEntity.ok().header("Content-Type", "image/jpeg")
                 .header("Cache-Control", "private, max-age=3600").body(media.thumbnail(id));

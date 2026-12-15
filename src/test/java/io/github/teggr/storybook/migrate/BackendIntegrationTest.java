@@ -79,7 +79,7 @@ class BackendIntegrationTest {
 
         MockHttpServletResponse page = mvc.perform(get("/").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(302, page.getStatus());
-        assertEquals("/stories", page.getRedirectedUrl());
+        assertTrue(page.getRedirectedUrl().startsWith("/library?flow="));
         assertEquals("DENY", page.getHeader("X-Frame-Options"));
         assertEquals(302, mvc.perform(get("/").header("Host", "localhost:8080")
                 .header("Sec-Fetch-Site", "cross-site").header("Sec-Fetch-Mode", "navigate")
@@ -147,7 +147,7 @@ class BackendIntegrationTest {
 
     @Test
     void problemDetailsPreserveDomainErrorsAndMethodHeaders() throws Exception {
-        MockHttpServletResponse missingAudio = mvc.perform(get("/stories/media/audio/missing")
+        MockHttpServletResponse missingAudio = mvc.perform(get("/library/media/audio/missing")
                 .header("Host", "localhost:8080").accept("application/problem+json")).andReturn().getResponse();
         assertProblem(missingAudio, 404, "Audio was not found in the library.");
 

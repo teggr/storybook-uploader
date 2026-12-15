@@ -181,7 +181,7 @@ class ServerTest {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), port, new MediaTools(mapper()), new TonieService())) {
             server.start();
             HttpClient client = authenticatedClient(port);
-            URI audio = URI.create("http://127.0.0.1:" + port + "/stories/media/audio/" + id);
+            URI audio = URI.create("http://127.0.0.1:" + port + "/library/media/audio/" + id);
             HttpRequest range = HttpRequest.newBuilder(audio).header("Range", "bytes=1-3").GET().build();
             HttpResponse<byte[]> response = client.send(range, HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(206, response.statusCode());
@@ -226,7 +226,7 @@ class ServerTest {
     }
 
     private static String csrfToken(HttpClient client, URI base) throws Exception {
-        var page = client.send(HttpRequest.newBuilder(base.resolve("/stories")).GET().build(),
+        var page = client.send(HttpRequest.newBuilder(base.resolve("/")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         if (page.statusCode() == 302) {
             page = client.send(HttpRequest.newBuilder(base.resolve(
@@ -256,7 +256,7 @@ class ServerTest {
             server.start();
             HttpClient client = authenticatedClient(port);
             URI base = URI.create("http://127.0.0.1:" + port);
-            var start = client.send(HttpRequest.newBuilder(base.resolve("/stories")).GET().build(),
+            var start = client.send(HttpRequest.newBuilder(base.resolve("/")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(302, start.statusCode());
             String location = start.headers().firstValue("location").orElseThrow();
@@ -265,7 +265,7 @@ class ServerTest {
             assertEquals(200, page.statusCode(), page.body());
             assertTrue(page.body().contains("Your saved stories, ready for another adventure."));
             assertTrue(page.body().contains("No stories saved yet."));
-            assertTrue(page.body().contains("hx-get=\"/stories/jobs?flow="));
+            assertTrue(page.body().contains("hx-get=\"/jobs?flow="));
             assertEquals(200, client.send(HttpRequest.newBuilder(
                     base.resolve("/webjars/htmx.org/2.0.10/dist/htmx.min.js")).GET().build(),
                     HttpResponse.BodyHandlers.discarding()).statusCode());
@@ -284,7 +284,7 @@ class ServerTest {
             URI base = URI.create("http://127.0.0.1:" + port);
             HttpClient client = authenticatedClient(port);
             String token = csrfToken(client, base);
-            var start = client.send(HttpRequest.newBuilder(base.resolve("/stories")).GET().build(),
+            var start = client.send(HttpRequest.newBuilder(base.resolve("/")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(302, start.statusCode());
             String location = start.headers().firstValue("location").orElseThrow();
@@ -301,7 +301,7 @@ class ServerTest {
                 try (var output = new java.io.RandomAccessFile(file.toFile(), "rw")) { output.setLength(size); }
                 var body = HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(prefix),
                         HttpRequest.BodyPublishers.ofFile(file), HttpRequest.BodyPublishers.ofString(suffix));
-                var upload = HttpRequest.newBuilder(base.resolve("/stories/import?flow=" + flow))
+                var upload = HttpRequest.newBuilder(base.resolve("/library/import?flow=" + flow))
                         .timeout(java.time.Duration.ofSeconds(60))
                         .header("X-CSRF-TOKEN", token).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(body).build();
@@ -333,7 +333,7 @@ class ServerTest {
     @Test void storageFailuresDoNotExposeFilesystemDetails() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             Files.writeString(root.resolve("records").resolve("audio").resolve("broken.json"), "{");
-            var response = server.handle(request("GET", "/stories/media/audio/broken", Map.of("Host", "localhost:8080")));
+            var response = server.handle(request("GET", "/library/media/audio/broken", Map.of("Host", "localhost:8080")));
             assertEquals(502, response.getStatus());
             String error = text(object(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)), "detail");
             assertEquals("The backend could not complete this request. Check its log.", error);
@@ -349,10 +349,10 @@ class ServerTest {
         }
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(mapper()), new TonieService())) {
             var headers = Map.of("Host", "localhost:8080");
-            var image = server.handle(request("GET", "/stories/media/artwork/" + id, headers));
+            var image = server.handle(request("GET", "/library/media/artwork/" + id, headers));
             assertEquals(200, image.getStatus());
             assertArrayEquals(artwork, image.getBody());
-            assertEquals(404, server.handle(request("GET", "/stories/media/artwork/" + UUID.randomUUID(), headers)).getStatus());
+            assertEquals(404, server.handle(request("GET", "/library/media/artwork/" + UUID.randomUUID(), headers)).getStatus());
         }
     }
     private static FixtureServer.Request post(String path, Map<String, String> headers, String body) {

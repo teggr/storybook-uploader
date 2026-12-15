@@ -31,7 +31,7 @@ public class StoryJobsComponent implements HtmlComponent {
         boolean terminal = Protocol.terminal(stage);
         var result = div().withId("job-panel")
                 .attr("data-job-id", id).attr("data-job-stage", stage)
-                .attr(hxGet("/stories/jobs?flow=" + panel.flow().id + "&tab=" + panel.tab()))
+                .attr(hxGet("/jobs?flow=" + panel.flow().id + "&tab=" + panel.tab()))
                 .attr(hxTrigger(id.isEmpty() || terminal ? "every 15s" : "every 1s")).attr(hxSwap("outerHTML"))
                 .attr("aria-live", "polite");
         if (job.isEmpty()) return result;
@@ -45,7 +45,7 @@ public class StoryJobsComponent implements HtmlComponent {
                         StoryPageComponent.hidden("job", id),
                         StoryPageComponent.hidden("tab", panel.tab()),
                         button("Dismiss").withType("submit"))
-                        .withMethod("post").withAction("/stories/dismiss-job"))).withClass("row"));
+                        .withMethod("post").withAction("/jobs/dismiss"))).withClass("row"));
         if (!terminal) {
             card.with(iff(percent >= 0, p(percent + "%").withClass("body")));
             var bar = progress().withMax("100").attr("aria-label", "Job progress");
@@ -59,19 +59,19 @@ public class StoryJobsComponent implements HtmlComponent {
         }
         if (youtubeLibraryJob && Protocol.COMPLETE.equals(stage)) {
             card.with(div(a("Go to library")
-                                    .withHref("/stories/library?flow=" + panel.flow().id)
+                                    .withHref("/library?flow=" + panel.flow().id)
                                     .withClass("button primary"),
                             form(StoryPageComponent.hidden("flow", panel.flow().id),
                                     StoryPageComponent.hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
                                     button("Next video").withType("submit"))
-                                    .withMethod("post").withAction("/stories/next-video").withClass("inline-form"))
+                                    .withMethod("post").withAction("/youtube/next-video").withClass("inline-form"))
                     .withClass("actions"));
         } else if (youtubeLibraryJob && (Protocol.FAILED.equals(stage) || Protocol.INTERRUPTED.equals(stage))
                 && panel.flow().preview != null) {
             card.with(form(StoryPageComponent.hidden("flow", panel.flow().id),
                             StoryPageComponent.hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
                             button("Retry").withType("submit").withClass("primary"))
-                    .withMethod("post").withAction("/stories/download").withClass("inline-form"));
+                    .withMethod("post").withAction("/youtube/download").withClass("inline-form"));
         }
         if (!Values.text(job, "error").isEmpty()) card.with(p(Values.text(job, "error")).withClass("notice"));
         if (!Values.text(job, "warning").isEmpty()) card.with(p(Values.text(job, "warning")).withClass("notice"));

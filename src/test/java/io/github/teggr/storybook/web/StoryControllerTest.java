@@ -68,55 +68,64 @@ class StoryControllerTest {
     }
 
     @Test
+    void rootStartsAFlowAndStoriesPrefixIsRemoved() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        var root = mvc.perform(get("/").session(session)).andReturn().getResponse();
+        assertEquals(302, root.getStatus());
+        assertTrue(root.getRedirectedUrl().startsWith("/library?flow="));
+        assertEquals(404, mvc.perform(get("/stories").session(session)).andReturn().getResponse().getStatus());
+    }
+
+    @Test
     void pagesUseSessionScopedFlowsAndRenderEscapedLibraryItems() throws Exception {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
         var item = library.publish(Files.writeString(library.staging.resolve("fixture.mp3"), "audio"),
                 "<script>story</script>", 30, "import");
-        var page = mvc.perform(get("/stories/library").param("flow", flow).session(session))
+        var page = mvc.perform(get("/library").param("flow", flow).session(session))
                 .andReturn().getResponse();
         assertEquals(200, page.getStatus(), page.getContentAsString());
         assertTrue(page.getContentAsString().contains("&lt;script&gt;story&lt;/script&gt;"));
-        assertTrue(page.getContentAsString().contains("/stories/media/audio/" + item.id()));
-        assertTrue(page.getContentAsString().contains("hx-get=\"/stories/jobs?flow="));
-        var stream = mvc.perform(get("/stories/media/audio/" + item.id()).header("Range", "bytes=1-2")
+        assertTrue(page.getContentAsString().contains("/library/media/audio/" + item.id()));
+        assertTrue(page.getContentAsString().contains("hx-get=\"/jobs?flow="));
+        var stream = mvc.perform(get("/library/media/audio/" + item.id()).header("Range", "bytes=1-2")
                 .session(session)).andReturn();
         stream.getAsyncResult(5000);
         var range = mvc.perform(asyncDispatch(stream)).andReturn().getResponse();
         assertEquals(206, range.getStatus());
         assertEquals("bytes 1-2/5", range.getHeader("Content-Range"));
         assertEquals("ud", range.getContentAsString());
-        assertEquals(206, mvc.perform(head("/stories/media/audio/" + item.id()).header("Range", "bytes=1-2")
+        assertEquals(206, mvc.perform(head("/library/media/audio/" + item.id()).header("Range", "bytes=1-2")
                 .session(session)).andReturn().getResponse().getStatus());
-        var expired = mvc.perform(get("/stories/library").param("flow", flow).session(new MockHttpSession()))
+        var expired = mvc.perform(get("/library").param("flow", flow).session(new MockHttpSession()))
                 .andReturn().getResponse();
         assertEquals(410, expired.getStatus());
         assertTrue(expired.getContentAsString().contains("This page has expired. Start a new story."));
         assertTrue(expired.getContentType().startsWith("text/html"));
 
-        assertEquals(403, mvc.perform(post("/stories/select-audio").param("flow", flow).param("audio", item.id())
+        assertEquals(403, mvc.perform(post("/library/select-audio").param("flow", flow).param("audio", item.id())
                 .session(session)).andReturn().getResponse().getStatus());
-        assertEquals(302, mvc.perform(post("/stories/select-audio").param("flow", flow).param("audio", item.id())
+        assertEquals(302, mvc.perform(post("/library/select-audio").param("flow", flow).param("audio", item.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        assertEquals(302, mvc.perform(post("/stories/select-tonie").param("flow", flow).param("tonie", "fixture")
+        assertEquals(302, mvc.perform(post("/tonies/select-tonie").param("flow", flow).param("tonie", "fixture")
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        var review = mvc.perform(get("/stories/tonies").param("flow", flow).session(session))
+        var review = mvc.perform(get("/tonies").param("flow", flow).session(session))
                 .andReturn().getResponse();
         assertEquals(200, review.getStatus(), review.getContentAsString());
         assertTrue(review.getContentAsString().contains("Upload saved MP3"));
         assertTrue(review.getContentAsString().contains("At the end (append)"));
         Audio other = library.publish(Files.writeString(library.staging.resolve("second.mp3"), "audio"),
                 "Another story", 30, "import");
-        assertEquals(302, mvc.perform(post("/stories/select-audio").param("flow", flow).param("audio", other.id())
+        assertEquals(302, mvc.perform(post("/library/select-audio").param("flow", flow).param("audio", other.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        assertEquals(409, mvc.perform(post("/stories/upload").param("flow", flow).param("tonie", "fixture")
+        assertEquals(409, mvc.perform(post("/tonies/upload").param("flow", flow).param("tonie", "fixture")
                 .param("revision", "rev-1").param("position", "0").param("source", "audio:" + item.id())
                 .param("title", "Story").session(session).with(csrf())).andReturn().getResponse().getStatus());
     }
 
     @Test
     void invalidPageRequestReturnsHtmlError() throws Exception {
-        var response = mvc.perform(get("/stories/library")).andReturn().getResponse();
+        var response = mvc.perform(get("/library")).andReturn().getResponse();
         assertEquals(400, response.getStatus());
         assertTrue(response.getContentType().startsWith("text/html"));
         assertTrue(response.getContentAsString().contains("Check the form and try again."));
@@ -126,16 +135,19 @@ class StoryControllerTest {
     void navigationHighlightsTheCurrentViewAndTonieAccount() throws Exception {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
-        for (String tab : List.of("library", "tonies", "import", "youtube", "account")) {
-            var response = mvc.perform(get("/stories/" + tab).param("flow", flow).session(session))
+        Map<String, String> routes = Map.of("library", "/library", "tonies", "/tonies",
+                "import", "/library/import", "youtube", "/youtube", "account", "/tonies/account");
+        for (var route : routes.entrySet()) {
+            String tab = route.getKey();
+            var response = mvc.perform(get(route.getValue()).param("flow", flow).session(session))
                     .andReturn().getResponse();
             assertEquals(200, response.getStatus(), tab);
             String page = response.getContentAsString();
             String nav = page.substring(page.indexOf("<nav>"), page.indexOf("</nav>"));
-            assertTrue(nav.indexOf("/stories/library?") < nav.indexOf("/stories/tonies?"), tab);
-            assertTrue(nav.indexOf("/stories/tonies?") < nav.indexOf("/stories/import?"), tab);
-            String active = "account".equals(tab) ? "tonies" : tab;
-            assertTrue(nav.contains("href=\"/stories/" + active + "?flow=" + flow + "\" class=\"active\""), tab);
+            assertTrue(nav.indexOf("/library?") < nav.indexOf("/tonies?"), tab);
+            assertTrue(nav.indexOf("/tonies?") < nav.indexOf("/library/import?"), tab);
+            String active = "account".equals(tab) ? "/tonies" : route.getValue();
+            assertTrue(nav.contains("href=\"" + active + "?flow=" + flow + "\" class=\"active\""), tab);
             assertTrue(nav.contains("aria-current=\"" + ("account".equals(tab) ? "location" : "page") + "\""), tab);
         }
     }
@@ -144,23 +156,23 @@ class StoryControllerTest {
     void importsAndDeletesThroughForms() throws Exception {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
-        String emptyLibrary = mvc.perform(get("/stories/library").param("flow", flow).session(session))
+        String emptyLibrary = mvc.perform(get("/library").param("flow", flow).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(emptyLibrary.contains("No stories saved yet"));
-        assertTrue(emptyLibrary.contains("/stories/import?flow=" + flow));
-        assertTrue(emptyLibrary.contains("/stories/youtube?flow=" + flow));
+        assertTrue(emptyLibrary.contains("/library/import?flow=" + flow));
+        assertTrue(emptyLibrary.contains("/youtube?flow=" + flow));
         assertTrue(emptyLibrary.contains("Import from YouTube"));
         assertFalse(emptyLibrary.contains("id=\"import-form\""));
 
-        String importPage = mvc.perform(get("/stories/import").param("flow", flow).session(session))
+        String importPage = mvc.perform(get("/library/import").param("flow", flow).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(importPage.contains("id=\"import-form\""));
 
         MockMultipartFile file = new MockMultipartFile("file", "Imported.mp3", "audio/mpeg", new byte[] {1, 2, 3});
-        var importResponse = mvc.perform(multipart("/stories/import").file(file).param("flow", flow)
+        var importResponse = mvc.perform(multipart("/library/import").file(file).param("flow", flow)
                 .session(session).with(csrf())).andReturn().getResponse();
         assertEquals(302, importResponse.getStatus());
-        assertTrue(importResponse.getRedirectedUrl().contains("/stories/import?flow="));
+        assertTrue(importResponse.getRedirectedUrl().contains("/library/import?flow="));
         assertTrue(importResponse.getRedirectedUrl().contains("imported=true"));
         String xhrCompletion = mvc.perform(get(importResponse.getRedirectedUrl())
                         .header("X-Requested-With", "XMLHttpRequest").session(session))
@@ -171,12 +183,12 @@ class StoryControllerTest {
         assertTrue(completion.contains("Go to library"));
         assertTrue(completion.contains("Import another"));
         assertFalse(completion.contains("id=\"import-form\""));
-        String anotherImport = mvc.perform(get("/stories/import").param("flow", flow).session(session))
+        String anotherImport = mvc.perform(get("/library/import").param("flow", flow).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(anotherImport.contains("id=\"import-form\""));
 
         Audio imported = library.list("Imported").get(0);
-        assertEquals(302, mvc.perform(post("/stories/delete-audio").param("flow", flow).param("audio", imported.id())
+        assertEquals(302, mvc.perform(post("/library/delete-audio").param("flow", flow).param("audio", imported.id())
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
         assertTrue(library.list("Imported").isEmpty());
     }
@@ -187,23 +199,23 @@ class StoryControllerTest {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
 
-        assertEquals(200, mvc.perform(get("/stories/library").param("flow", flow).session(session))
+        assertEquals(200, mvc.perform(get("/library").param("flow", flow).session(session))
                 .andReturn().getResponse().getStatus());
-        assertEquals(200, mvc.perform(get("/stories/youtube").param("flow", flow).session(session))
+        assertEquals(200, mvc.perform(get("/youtube").param("flow", flow).session(session))
                 .andReturn().getResponse().getStatus());
-        var toniesPage = mvc.perform(get("/stories/tonies").param("flow", flow).session(session))
+        var toniesPage = mvc.perform(get("/tonies").param("flow", flow).session(session))
                 .andReturn().getResponse();
         assertEquals(302, toniesPage.getStatus());
-        assertTrue(toniesPage.getRedirectedUrl().contains("/stories/account?flow="));
+        assertTrue(toniesPage.getRedirectedUrl().contains("/tonies/account?flow="));
     }
 
     @Test
     void htmxSessionExpiryRequestsAFullLoginNavigation() throws Exception {
-        var response = mvc.perform(get("/stories/jobs").header("HX-Request", "true").with(anonymous()))
+        var response = mvc.perform(get("/jobs").header("HX-Request", "true").with(anonymous()))
                 .andReturn().getResponse();
         assertEquals(401, response.getStatus());
         assertEquals("/login", response.getHeader("HX-Redirect"));
-        assertEquals(302, mvc.perform(get("/stories/media/audio/example.js").with(anonymous()))
+        assertEquals(302, mvc.perform(get("/library/media/audio/example.js").with(anonymous()))
                 .andReturn().getResponse().getStatus());
         assertEquals(200, mvc.perform(get("/webjars/htmx.org/2.0.10/dist/htmx.min.js").with(anonymous()))
                 .andReturn().getResponse().getStatus());
@@ -229,34 +241,34 @@ class StoryControllerTest {
             return Files.write(dir.resolve("audio.mp3"), new byte[] {1, 2, 3});
         });
         when(media.thumbnail(anyString())).thenReturn(new byte[] {1, 2, 3});
-        assertEquals(302, mvc.perform(post("/stories/preview").param("flow", first).param("url", url)
+        assertEquals(302, mvc.perform(post("/youtube/preview").param("flow", first).param("url", url)
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        String firstPage = mvc.perform(get("/stories/youtube").param("flow", first).session(session))
+        String firstPage = mvc.perform(get("/youtube").param("flow", first).session(session))
                 .andReturn().getResponse().getContentAsString();
-        String secondPage = mvc.perform(get("/stories/youtube").param("flow", second).session(session))
+        String secondPage = mvc.perform(get("/youtube").param("flow", second).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(firstPage.contains("Fixture video"));
         assertTrue(firstPage.contains("Videos are imported into your library first."));
         assertFalse(firstPage.contains("Choose a Tonie"));
         assertTrue(firstPage.contains("Save to library"));
         assertFalse(secondPage.contains("Fixture video"));
-        assertEquals(302, mvc.perform(post("/stories/download").param("flow", first).session(session).with(csrf()))
+        assertEquals(302, mvc.perform(post("/youtube/download").param("flow", first).session(session).with(csrf()))
                 .andReturn().getResponse().getStatus());
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         while (jobs.busy() && System.nanoTime() < deadline) Thread.sleep(20);
         assertFalse(jobs.busy());
         assertEquals(1, library.list("Fixture video").size());
-        var panel = mvc.perform(get("/stories/jobs").param("flow", first).param("tab", "youtube")
+        var panel = mvc.perform(get("/jobs").param("flow", first).param("tab", "youtube")
                 .header("HX-Request", "true").session(session)).andReturn().getResponse();
         assertEquals(200, panel.getStatus());
         assertTrue(panel.getContentAsString().contains("Fixture video"));
         assertTrue(panel.getContentAsString().contains("Go to library"));
         assertTrue(panel.getContentAsString().contains("Next video"));
         assertFalse(panel.getContentAsString().contains("<html"));
-        var next = mvc.perform(post("/stories/next-video").param("flow", first)
+        var next = mvc.perform(post("/youtube/next-video").param("flow", first)
                 .session(session).with(csrf())).andReturn().getResponse();
         assertEquals(302, next.getStatus());
-        String nextPage = mvc.perform(get("/stories/youtube").param("flow", first).session(session))
+        String nextPage = mvc.perform(get("/youtube").param("flow", first).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertFalse(nextPage.contains("id=\"video-selection\""));
         assertFalse(nextPage.contains("Fixture video"));
@@ -276,26 +288,26 @@ class StoryControllerTest {
         });
         when(media.thumbnail(anyString())).thenReturn(new byte[] {1, 2, 3});
 
-        assertEquals(302, mvc.perform(post("/stories/preview").param("flow", flow).param("url", url)
+        assertEquals(302, mvc.perform(post("/youtube/preview").param("flow", flow).param("url", url)
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        assertEquals(302, mvc.perform(post("/stories/download").param("flow", flow)
+        assertEquals(302, mvc.perform(post("/youtube/download").param("flow", flow)
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         while (jobs.busy() && System.nanoTime() < deadline) Thread.sleep(20);
         assertFalse(jobs.busy());
 
-        String failedPanel = mvc.perform(get("/stories/jobs").param("flow", flow).param("tab", "youtube")
+        String failedPanel = mvc.perform(get("/jobs").param("flow", flow).param("tab", "youtube")
                 .header("HX-Request", "true").session(session)).andReturn().getResponse().getContentAsString();
         assertTrue(failedPanel.contains("Retry"));
         assertTrue(failedPanel.contains("Fixture download failed"));
-        assertEquals(302, mvc.perform(post("/stories/download").param("flow", flow)
+        assertEquals(302, mvc.perform(post("/youtube/download").param("flow", flow)
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
         deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         while (jobs.busy() && System.nanoTime() < deadline) Thread.sleep(20);
         assertFalse(jobs.busy());
         assertEquals(2, attempts.get());
         assertEquals(1, library.list("Retry fixture video").size());
-        String completedPanel = mvc.perform(get("/stories/jobs").param("flow", flow).param("tab", "youtube")
+        String completedPanel = mvc.perform(get("/jobs").param("flow", flow).param("tab", "youtube")
                 .header("HX-Request", "true").session(session)).andReturn().getResponse().getContentAsString();
         assertTrue(completedPanel.contains("Go to library"));
         assertTrue(completedPanel.contains("Next video"));
@@ -317,17 +329,17 @@ class StoryControllerTest {
         });
         var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
-            var preview = worker.submit(() -> mvc.perform(post("/stories/preview").param("flow", flow)
+            var preview = worker.submit(() -> mvc.perform(post("/youtube/preview").param("flow", flow)
                     .param("url", url).session(session).with(user("fixture")).with(csrf()))
                     .andReturn().getResponse());
             assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS));
-            assertEquals(302, mvc.perform(post("/stories/select-audio").param("flow", flow)
+            assertEquals(302, mvc.perform(post("/library/select-audio").param("flow", flow)
                     .param("audio", item.id()).session(session).with(csrf())).andReturn().getResponse().getStatus());
             finish.countDown();
             assertEquals(409, preview.get(10, java.util.concurrent.TimeUnit.SECONDS).getStatus());
-            assertEquals(302, mvc.perform(post("/stories/select-tonie").param("flow", flow).param("tonie", "fixture")
+            assertEquals(302, mvc.perform(post("/tonies/select-tonie").param("flow", flow).param("tonie", "fixture")
                     .session(session).with(csrf())).andReturn().getResponse().getStatus());
-            String page = mvc.perform(get("/stories/tonies").param("flow", flow).session(session))
+            String page = mvc.perform(get("/tonies").param("flow", flow).session(session))
                     .andReturn().getResponse().getContentAsString();
             assertTrue(page.contains("Race selection"));
             assertFalse(page.contains("Old preview"));
@@ -342,23 +354,23 @@ class StoryControllerTest {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session), url = "https://youtu.be/abcdefghijk";
         when(media.preview(url)).thenReturn(new MediaTools.Preview("abcdefghijk", url, "Old video", "", 30));
-        assertEquals(302, mvc.perform(post("/stories/preview").param("flow", flow).param("url", url)
+        assertEquals(302, mvc.perform(post("/youtube/preview").param("flow", flow).param("url", url)
                 .session(session).with(csrf())).andReturn().getResponse().getStatus());
-        assertEquals(403, mvc.perform(post("/stories/clear-preview").param("flow", flow).session(session))
+        assertEquals(403, mvc.perform(post("/youtube/clear-preview").param("flow", flow).session(session))
                 .andReturn().getResponse().getStatus());
-        assertEquals(204, mvc.perform(post("/stories/clear-preview").param("flow", flow).session(session).with(csrf()))
+        assertEquals(204, mvc.perform(post("/youtube/clear-preview").param("flow", flow).session(session).with(csrf()))
                 .andReturn().getResponse().getStatus());
-        String page = mvc.perform(get("/stories/youtube").param("flow", flow).session(session))
+        String page = mvc.perform(get("/youtube").param("flow", flow).session(session))
                 .andReturn().getResponse().getContentAsString();
         assertFalse(page.contains("Old video"));
-        assertEquals(400, mvc.perform(post("/stories/download").param("flow", flow).session(session).with(csrf()))
+        assertEquals(400, mvc.perform(post("/youtube/download").param("flow", flow).session(session).with(csrf()))
                 .andReturn().getResponse().getStatus());
     }
 
     private String flow(MockHttpSession session) throws Exception {
-        String location = mvc.perform(get("/stories").session(session)).andReturn().getResponse().getRedirectedUrl();
+        String location = mvc.perform(get("/").session(session)).andReturn().getResponse().getRedirectedUrl();
         assertNotNull(location);
-        assertTrue(location.startsWith("/stories/library?flow="));
+        assertTrue(location.startsWith("/library?flow="));
         return location.substring(location.indexOf("flow=") + 5);
     }
 

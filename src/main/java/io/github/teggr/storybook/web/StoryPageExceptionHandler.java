@@ -67,9 +67,9 @@ public class StoryPageExceptionHandler {
     private static String errorPage(HttpServletResponse response, String message) {
         response.setContentType("text/html;charset=UTF-8");
         return document(html(head(title("Storybook error"), link().withRel("stylesheet").withHref("/assets/app.css")),
-                body(header(a("storybook").withClass("brand").withHref("/stories")),
+                body(header(a("storybook").withClass("brand").withHref("/")),
                         main(div(h1("Something went wrong"), p(message).withClass("notice"),
                                 button("Go back").withType("button").attr("onclick", "history.back()"),
-                                a("Start a new story").withHref("/stories").withClass("button"))))));
+                                a("Start a new story").withHref("/").withClass("button"))))));
     }
 }
