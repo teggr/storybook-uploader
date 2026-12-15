@@ -7,20 +7,22 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.Valid;
-import io.github.teggr.storybook.youtube.PreviewView;
-import io.github.teggr.storybook.youtube.media.MediaTools;
+import io.github.teggr.storybook.youtube.Preview;
+import io.github.teggr.storybook.youtube.YouTube;
 
 @RestController
 public class YouTubeController {
-    private final MediaTools media;
+    private final YouTube media;
 
-    public YouTubeController(MediaTools media) {
+    public YouTubeController(YouTube media) {
         this.media = media;
     }
 
     @PostMapping("/api/preview")
     public PreviewView preview(@Valid @RequestBody Preview request) throws Exception {
-        return media.preview(request.url()).view();
+        Preview preview = media.preview(request.url());
+        return new PreviewView(preview.id(), preview.url(), preview.title(), preview.creator(),
+                preview.duration(), "/api/thumbnail?id=" + preview.id());
     }
 
     @GetMapping({"/api/thumbnail", "/youtube/media/thumbnail"})

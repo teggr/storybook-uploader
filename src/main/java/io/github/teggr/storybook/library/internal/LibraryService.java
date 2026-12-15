@@ -151,31 +151,6 @@ public  synchronized Audio publish(Path mp3, String title, double duration, Stri
         return a;
     }
     /** (non-Javadoc)
-     * @see io.github.teggr.storybook.library.Library#restore(java.nio.file.Path, java.lang.String, java.lang.String, double, java.lang.String, java.lang.String, java.lang.String, byte[])
-     */
-   @Override
-public  synchronized Audio restore(Path mp3, String id, String title, double duration, String created, String source,
-                               String creator, byte[] artwork) throws Exception {
-        Path target = file(id);
-        if (title.isBlank() || title.length() > 200) throw new Problem(400, "Audio titles must contain 1-200 characters.");
-        if (created.isBlank() || created.length() > 64) throw new Problem(400, "The created timestamp must contain 1-64 characters.");
-        if (source.length() > 2048 || creator.length() > 512) throw new Problem(400, "The source or creator is too long.");
-        if (withStore(() -> store.audio(id)) != null || Files.exists(target))
-            throw new Problem(409, "Audio " + id + " is already in the library.");
-        long bytes = Files.size(mp3);
-        Files.move(mp3, target, StandardCopyOption.ATOMIC_MOVE);
-        try {
-            withStore(() -> {
-                store.saveAudio(new FileStore.StoredAudio(id, title, duration, bytes, created, source, creator, artwork));
-                return null;
-            });
-        } catch (IOException | LibraryException e) {
-            try { Files.delete(target); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
-            throw e;
-        }
-        return new Audio(id, title, duration, bytes, created, source, creator, artwork != null);
-    }
-    /** (non-Javadoc)
      * @see io.github.teggr.storybook.library.Library#saveArtwork(java.lang.String, byte[])
      */
     @Override

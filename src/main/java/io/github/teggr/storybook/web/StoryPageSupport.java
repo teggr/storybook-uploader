@@ -1,7 +1,7 @@
 package io.github.teggr.storybook.web;
 
 import io.github.teggr.storybook.library.Audio;
-import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.tonies.ToniesAccounts;
 import io.github.teggr.storybook.utils.jobs.Jobs;
 import java.util.List;
 import java.util.Map;
@@ -19,10 +19,10 @@ public class StoryPageSupport {
             "youtube", "/youtube",
             "account", "/tonies/account");
 
-    private final Credentials credentials;
+    private final ToniesAccounts credentials;
     private final Jobs jobs;
 
-    public StoryPageSupport(Credentials credentials, Jobs jobs) {
+    public StoryPageSupport(ToniesAccounts credentials, Jobs jobs) {
         this.credentials = credentials;
         this.jobs = jobs;
     }

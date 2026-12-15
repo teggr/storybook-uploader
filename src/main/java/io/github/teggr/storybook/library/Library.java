@@ -18,10 +18,6 @@ public interface Library {
 
     Audio publish(Path mp3, String title, double duration, String source, String creator) throws Exception;
 
-    /** Adds an exported item with its original identity and metadata; an existing ID is never overwritten. */
-    Audio restore(Path mp3, String id, String title, double duration, String created, String source,
-            String creator, byte[] artwork) throws Exception;
-
     void saveArtwork(String id, byte[] bytes) throws IOException;
 
     byte[] artwork(String id) throws IOException;

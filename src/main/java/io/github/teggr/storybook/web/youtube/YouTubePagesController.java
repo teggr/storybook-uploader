@@ -5,8 +5,9 @@ import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.web.StoryPageSupport;
 import io.github.teggr.storybook.web.VideoPreview;
+import io.github.teggr.storybook.youtube.Preview;
+import io.github.teggr.storybook.youtube.YouTube;
 import io.github.teggr.storybook.youtube.YouTubeJobs;
-import io.github.teggr.storybook.youtube.media.MediaTools;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -24,12 +25,13 @@ import org.springframework.web.bind.annotation.SessionAttributes;
 @Controller
 @SessionAttributes("youtubeSession")
 public class YouTubePagesController {
-    private final MediaTools media;
+    
+    private final YouTube media;
     private final Jobs jobs;
     private final YouTubeJobs youtubeJobs;
     private final StoryPageSupport pages;
 
-    public YouTubePagesController(MediaTools media, Jobs jobs, YouTubeJobs youtubeJobs, StoryPageSupport pages) {
+    public YouTubePagesController(YouTube media, Jobs jobs, YouTubeJobs youtubeJobs, StoryPageSupport pages) {
         this.media = media;
         this.jobs = jobs;
         this.youtubeJobs = youtubeJobs;
@@ -71,7 +73,7 @@ public class YouTubePagesController {
             session.preview = null;
             session.jobId = "";
         }
-        MediaTools.Preview preview = media.preview(url);
+        Preview preview = media.preview(url);
         synchronized (session) {
             if (session.previewRevision != generation)
                 throw new Problem(409, "The selected story changed while the video was being previewed.");

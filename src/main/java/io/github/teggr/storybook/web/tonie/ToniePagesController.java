@@ -2,9 +2,9 @@ package io.github.teggr.storybook.web.tonie;
 
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.Library;
-import io.github.teggr.storybook.tonie.Tonies;
-import io.github.teggr.storybook.tonie.TonieJobs;
-import io.github.teggr.storybook.tonie.internal.Credentials;
+import io.github.teggr.storybook.tonies.TonieJobs;
+import io.github.teggr.storybook.tonies.Tonies;
+import io.github.teggr.storybook.tonies.ToniesAccounts;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
@@ -26,14 +26,14 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 @SessionAttributes("tonieSession")
 public class ToniePagesController {
-    private final Credentials credentials;
+    private final ToniesAccounts credentials;
     private final Tonies tonies;
     private final Jobs jobs;
     private final TonieJobs tonieJobs;
     private final Library library;
     private final StoryPageSupport pages;
 
-    public ToniePagesController(Credentials credentials, Tonies tonies, Jobs jobs, TonieJobs tonieJobs,
+    public ToniePagesController(ToniesAccounts credentials, Tonies tonies, Jobs jobs, TonieJobs tonieJobs,
                                 Library library, StoryPageSupport pages) {
         this.credentials = credentials;
         this.tonies = tonies;
