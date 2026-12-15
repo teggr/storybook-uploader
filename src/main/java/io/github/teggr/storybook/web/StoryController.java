@@ -335,14 +335,14 @@ public class StoryController {
     @ResponseBody
     String problem(Problem error, HttpServletResponse response) {
         response.setStatus(error.status);
-        return errorPage(error.getMessage());
+        return errorPage(response, error.getMessage());
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     @ResponseBody
     String oversized(HttpServletResponse response) {
         response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
-        return errorPage("MP3 files must be at most 250 MiB.");
+        return errorPage(response, "MP3 files must be at most 250 MiB.");
     }
 
     @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class,
@@ -350,7 +350,7 @@ public class StoryController {
     @ResponseBody
     String invalid(HttpServletResponse response) {
         response.setStatus(HttpStatus.BAD_REQUEST.value());
-        return errorPage("Check the form and try again.");
+        return errorPage(response, "Check the form and try again.");
     }
 
     @ExceptionHandler(Exception.class)
@@ -361,10 +361,11 @@ public class StoryController {
         String message = error instanceof IOException && !(error instanceof FileStore.Failure)
                 ? Objects.toString(error.getMessage(), "The operation failed.")
                 : "The operation failed. Check the server log.";
-        return errorPage(message);
+        return errorPage(response, message);
     }
 
-    private static String errorPage(String message) {
+    private static String errorPage(HttpServletResponse response, String message) {
+        response.setContentType("text/html;charset=UTF-8");
         return document(html(head(title("Storybook error"), link().withRel("stylesheet").withHref("/assets/app.css")),
                 body(header(a("storybook").withClass("brand").withHref("/stories")),
                         main(div(h1("Something went wrong"), p(message).withClass("notice"),

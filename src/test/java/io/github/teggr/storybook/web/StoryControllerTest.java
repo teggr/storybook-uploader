@@ -115,6 +115,14 @@ class StoryControllerTest {
     }
 
     @Test
+    void invalidPageRequestReturnsHtmlError() throws Exception {
+        var response = mvc.perform(get("/stories/library")).andReturn().getResponse();
+        assertEquals(400, response.getStatus());
+        assertTrue(response.getContentType().startsWith("text/html"));
+        assertTrue(response.getContentAsString().contains("Check the form and try again."));
+    }
+
+    @Test
     void navigationHighlightsTheCurrentViewAndTonieAccount() throws Exception {
         MockHttpSession session = new MockHttpSession();
         String flow = flow(session);
