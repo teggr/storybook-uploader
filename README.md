@@ -52,6 +52,8 @@ field. HTML page errors and security responses continue to use their existing fo
 
 The application stores library metadata and jobs in JSON files and MP3s on disk.
 The library acquires its data-directory lock before reading or changing stored records.
+Story selections and page state are shared by tabs in the same login session.
+If another tab changes the selected story, refresh an older review before uploading.
 
 The backend intentionally requires a JVM; native binaries are not supported. Its
 single job worker and JDK process-tree cleanup are retained for safe interruption

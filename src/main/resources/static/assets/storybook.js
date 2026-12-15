@@ -39,7 +39,7 @@ if (previewForm && videoSelection) {
     });
     document.addEventListener("click", function (event) {
         const link = event.target.closest("a[href^='/library'], a[href^='/tonies'], " +
-            "a[href^='/youtube'], a[href^='/jobs']");
+            "a[href^='/youtube']");
         if (!dirty || !link || event.defaultPrevented || event.button !== 0 ||
                 event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();

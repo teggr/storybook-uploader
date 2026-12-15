@@ -24,8 +24,7 @@ import static j2html.TagCreator.*;
         HomeController.class,
         io.github.teggr.storybook.web.library.LibraryPagesController.class,
         io.github.teggr.storybook.web.tonie.ToniePagesController.class,
-        io.github.teggr.storybook.web.youtube.YouTubePagesController.class,
-        io.github.teggr.storybook.web.jobs.JobsController.class
+        io.github.teggr.storybook.web.youtube.YouTubePagesController.class
 })
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class StoryPageExceptionHandler {

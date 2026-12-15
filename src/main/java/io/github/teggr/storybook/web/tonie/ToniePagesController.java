@@ -1,12 +1,13 @@
 package io.github.teggr.storybook.web.tonie;
 
-import io.github.teggr.storybook.flows.StoryFlow;
 import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.utils.jobs.Jobs;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.web.StoryPageSupport;
+import io.github.teggr.storybook.web.StorySelection;
+import io.github.teggr.storybook.web.StorySession;
 import io.github.teggr.storybook.youtube.AudioJobs;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
@@ -41,9 +42,10 @@ public class ToniePagesController {
     @GetMapping("/tonies")
     String tonies(@RequestParam("flow") String id, HttpSession session, CsrfToken csrf,
                   Model model) throws Exception {
-        StoryFlow flow = StoryFlow.require(session, id);
-        if (!credentials.configured()) return StoryPageSupport.redirect("account", flow);
-        String selectedKey = flow.tonie;
+        StorySession.require(session, id);
+        if (!credentials.configured()) return StoryPageSupport.redirect("account", id);
+        String selectedKey;
+        synchronized (session) { selectedKey = TonieFlow.get(session).selected; }
         List<Map<String, Object>> list;
         String notice = "";
         try {
@@ -56,68 +58,111 @@ public class ToniePagesController {
         for (Map<String, Object> item : list)
             if (Objects.equals(item.get("key"), selectedKey)) destination = item;
         if (destination == null) {
-            synchronized (flow) {
-                if (flow.tonie.equals(selectedKey)) flow.tonie = "";
+            synchronized (session) {
+                if (TonieFlow.get(session).selected.equals(selectedKey)) TonieFlow.get(session).selected = "";
             }
         }
-        return pages.show("tonies", flow, csrf, list, destination, List.of(), "", "recent", notice, model);
+        return pages.show("tonies", id, session, csrf, list, destination,
+                TonieJobsComponent.renderPanel(jobPanel(id, session, csrf)),
+                List.of(), "", "recent", notice, model);
+    }
+
+    @GetMapping("/tonies/jobs")
+    String jobFragment(@RequestParam("flow") String id, HttpSession session,
+                       CsrfToken csrf, Model model) throws Exception {
+        StorySession.require(session, id);
+        model.addAttribute("panel", jobPanel(id, session, csrf));
+        return "tonie-jobs";
+    }
+
+    @PostMapping("/tonies/jobs/dismiss")
+    String dismissJob(@RequestParam("flow") String id, @RequestParam("job") String job,
+                      HttpSession session) {
+        StorySession.require(session, id);
+        synchronized (session) {
+            TonieFlow flow = TonieFlow.get(session);
+            if (!flow.jobId.equals(job)) throw new Problem(400, "Invalid job.");
+            flow.dismissedJob = job;
+        }
+        return StoryPageSupport.redirect("tonies", id);
     }
 
     @GetMapping("/tonies/account")
     String account(@RequestParam("flow") String id, HttpSession session, CsrfToken csrf,
                    Model model) throws Exception {
-        StoryFlow flow = StoryFlow.require(session, id);
-        return pages.show("account", flow, csrf, List.of(), null, List.of(), "", "recent", "", model);
+        StorySession.require(session, id);
+        return pages.show("account", id, session, csrf, List.of(), null, null, List.of(), "", "recent", "", model);
     }
 
     @PostMapping("/tonies/account")
     String saveAccount(@RequestParam("flow") String id, @RequestParam("username") String username,
                        @RequestParam("password") String password, HttpSession session) throws Exception {
-        StoryFlow flow = StoryFlow.require(session, id);
+        StorySession.require(session, id);
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before changing credentials.");
             credentials.save(username, password);
         }
-        synchronized (flow) { flow.tonie = ""; }
-        return StoryPageSupport.redirect("tonies", flow);
+        synchronized (session) { TonieFlow.get(session).selected = ""; }
+        return StoryPageSupport.redirect("tonies", id);
     }
 
     @PostMapping("/tonies/select-tonie")
     String selectTonie(@RequestParam("flow") String id, @RequestParam("tonie") String key,
                        HttpSession session) throws Exception {
-        StoryFlow flow = StoryFlow.require(session, id);
+        StorySession.require(session, id);
         tonies.destination(key);
-        synchronized (flow) { flow.tonie = key; }
-        return StoryPageSupport.redirect("tonies", flow);
+        synchronized (session) { TonieFlow.get(session).selected = key; }
+        return StoryPageSupport.redirect("tonies", id);
     }
 
     @PostMapping("/tonies/delete-chapter")
     String deleteChapter(@RequestParam("flow") String id, @RequestParam("tonie") String key,
                          @RequestParam("revision") String revision, @RequestParam("position") int position,
                          HttpSession session, RedirectAttributes redirect) throws Exception {
-        StoryFlow flow = StoryFlow.require(session, id);
+        StorySession.require(session, id);
         synchronized (jobs) {
             if (jobs.busy()) throw new Problem(409, "Wait for the current job before deleting a chapter.");
             tonies.deleteChapter(key, revision, position);
         }
         redirect.addFlashAttribute("message", "Chapter deleted.");
-        return StoryPageSupport.redirect("tonies", flow);
+        return StoryPageSupport.redirect("tonies", id);
     }
 
     @PostMapping("/tonies/upload")
     String upload(@RequestParam("flow") String id, @RequestParam("title") String title,
                   @RequestParam("tonie") String key, @RequestParam("revision") String revision,
                   @RequestParam("position") int position, @RequestParam("source") String source,
+                  @RequestParam("selectionRevision") long selectionRevision,
                   HttpSession session) throws Exception {
-        StoryFlow flow = StoryFlow.require(session, id);
-        synchronized (flow) {
-            if (!flow.tonie.equals(key)) throw new Problem(409, "Choose a Creative Tonie and review it again.");
-            String selectedSource = flow.preview == null ? "audio:" + flow.audioId : "video:" + flow.preview.id();
-            if (!selectedSource.equals(source))
+        StorySession.require(session, id);
+        synchronized (session) {
+            if (!TonieFlow.get(session).selected.equals(key))
+                throw new Problem(409, "Choose a Creative Tonie and review it again.");
+            StorySelection selection = StorySelection.get(session);
+            String selectedSource = selection.video == null ? "audio:" + selection.audioId : "video:" + selection.video.id();
+            if (selection.revision != selectionRevision || !selectedSource.equals(source))
                 throw new Problem(409, "The selected story changed. Review it again before uploading.");
-            String url = flow.preview == null ? "" : flow.preview.url();
-            jobs.start(audioJobs.create(new JobRequest(url, flow.audioId, "upload", title, key, revision, position)));
+            String url = selection.video == null ? "" : selection.video.url();
+            Map<String, Object> started = jobs.start(
+                    audioJobs.create(new JobRequest(url, selection.audioId, "upload", title, key, revision, position)));
+            TonieFlow flow = TonieFlow.get(session);
+            flow.jobId = Objects.toString(started.get("id"), "");
+            flow.dismissedJob = "";
         }
-        return StoryPageSupport.redirect("tonies", flow);
+        return StoryPageSupport.redirect("tonies", id);
+    }
+
+    private TonieJobsComponent.Panel jobPanel(String flowId, HttpSession session, CsrfToken csrf) throws Exception {
+        String jobId;
+        String dismissedJob;
+        synchronized (session) {
+            TonieFlow flow = TonieFlow.get(session);
+            jobId = flow.jobId;
+            dismissedJob = flow.dismissedJob;
+        }
+        Map<String, Object> job = jobId.isEmpty() ? Map.of() : jobs.list().stream()
+                .filter(item -> jobId.equals(Objects.toString(item.get("id"), "")))
+                .findFirst().orElse(Map.of());
+        return new TonieJobsComponent.Panel(flowId, csrf, job, dismissedJob);
     }
 }

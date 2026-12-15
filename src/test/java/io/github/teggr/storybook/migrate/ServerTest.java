@@ -265,7 +265,7 @@ class ServerTest {
             assertEquals(200, page.statusCode(), page.body());
             assertTrue(page.body().contains("Your saved stories, ready for another adventure."));
             assertTrue(page.body().contains("No stories saved yet."));
-            assertTrue(page.body().contains("hx-get=\"/jobs?flow="));
+            assertFalse(page.body().contains("id=\"job-panel\""));
             assertEquals(200, client.send(HttpRequest.newBuilder(
                     base.resolve("/webjars/htmx.org/2.0.10/dist/htmx.min.js")).GET().build(),
                     HttpResponse.BodyHandlers.discarding()).statusCode());

@@ -5,7 +5,6 @@ import io.github.teggr.j2html.toolkit.templates.HtmlTemplate;
 import io.github.teggr.j2html.toolkit.templates.RenderContext;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.utils.Values;
-import io.github.teggr.storybook.youtube.media.MediaTools;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,8 +65,7 @@ public class StoryPageComponent implements HtmlComponent {
                                 iff(!message.isEmpty() && !"import".equals(page.tab()),
                                         p(message).attr("role", "status").withClass("body")),
                                 iff(!page.notice().isEmpty(), p(page.notice()).attr("role", "alert").withClass("notice")),
-                                StoryJobsComponent.renderPanel(new StoryPage.JobPanel(page.tab(), page.flow(),
-                                        page.csrf(), page.jobs())),
+                                iff(page.jobsPanel() != null, page.jobsPanel()),
                                 content,
                                 p("Your MP3s stay in your local library. Upload only audio you have permission to use.")
                                         .withClass("footnote")))).withLang("en"));
@@ -90,6 +88,7 @@ public class StoryPageComponent implements HtmlComponent {
     private DomContent youtube(StoryPage p) {
         var left = div(h2("Bring a new story home"),
                 action(p, "youtube/preview",
+                        hidden("selectionRevision", Long.toString(p.selectionRevision())),
                         label("Video link").withFor("video-url"),
                         input().withType("url").withId("video-url").withName("url")
                                 .withValue(p.preview() == null ? "" : p.preview().url()).isRequired(),
@@ -97,12 +96,13 @@ public class StoryPageComponent implements HtmlComponent {
                 p().withId("preview-notice").attr("role", "status").attr("aria-live", "polite").withClass("notice"),
                         p("Preview a video to check its title, channel and duration, then save it to your library.")
                                 .withClass("body")).withClass("card");
-        MediaTools.Preview preview = p.preview();
+        StorySelection.Video preview = p.preview();
         if (preview != null) {
             left.with(div(img().withSrc("/youtube/media/thumbnail?id=" + preview.id()).withAlt("Video preview")
                             .withClass("video-artwork"),
                     h3(preview.title()), p(preview.creator() + " | " + duration(preview.duration())).withClass("body"),
-                    div(action(p, "youtube/download", button("Save to library").withType("submit").withCondDisabled(p.busy()))
+                    div(action(p, "youtube/download", hidden("selectionRevision", Long.toString(p.selectionRevision())),
+                            button("Save to library").withType("submit").withCondDisabled(p.busy()))
                                             .withClass("inline-form")).withClass("actions"))
                     .withId("video-selection"));
         }
@@ -115,7 +115,7 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private DomContent library(StoryPage p) {
-        var filters = form(hidden("flow", p.flow().id),
+        var filters = form(hidden("flow", p.flowId()),
                         div(div(label("Search your saved stories").withFor("search"),
                                         input().withId("search").withName("q").withValue(p.query()).attr("maxlength", "200")),
                                 div(label("Sort stories").withFor("sort"),
@@ -247,6 +247,7 @@ public class StoryPageComponent implements HtmlComponent {
                 label("Destination"), p(Values.text(destination, "name") + " | "
                         + duration(number(destination, "remaining")) + " available").withClass("body"),
                 action(p, "tonies/upload", hidden("tonie", Values.text(destination, "key")), hidden("source", source),
+                        hidden("selectionRevision", Long.toString(p.selectionRevision())),
                         hidden("revision", Values.text(destination, "revision")),
                         label("Chapter title").withFor("chapter-title"),
                         input().withId("chapter-title").withName("title").withValue(title).attr("maxlength", "200").isRequired(),
@@ -268,7 +269,7 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private static FormTag action(StoryPage page, String path, DomContent... content) {
-        return form(hidden("flow", page.flow().id), hidden(page.csrf().getParameterName(), page.csrf().getToken()),
+        return form(hidden("flow", page.flowId()), hidden(page.csrf().getParameterName(), page.csrf().getToken()),
                 each(content)).withMethod("post").withAction("/" + path);
     }
 
@@ -281,7 +282,7 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private static String url(StoryPage page, String tab) {
-        return StoryPageSupport.pageUrl(tab, page.flow());
+        return StoryPageSupport.pageUrl(tab, page.flowId());
     }
 
     private static List<?> chapters(Map<String, Object> tonie) {
