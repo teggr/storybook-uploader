@@ -21,9 +21,9 @@ import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectMapper;
 
 import io.github.teggr.storybook.library.internal.LibraryService;
+import io.github.teggr.storybook.utils.storage.FileCleanup;
 
 import static io.github.teggr.storybook.migrate.TestJson.object;
-import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -60,7 +60,7 @@ class BackendIntegrationTest {
                     assertNotNull(reopened.list(""));
                 }
             } finally {
-                MediaTools.clean(root);
+                FileCleanup.clean(root);
             }
         }
     }
@@ -79,7 +79,7 @@ class BackendIntegrationTest {
 
         MockHttpServletResponse page = mvc.perform(get("/").header("Host", "localhost:8080")).andReturn().getResponse();
         assertEquals(302, page.getStatus());
-        assertTrue(page.getRedirectedUrl().startsWith("/library?flow="));
+        assertEquals("/library", page.getRedirectedUrl());
         assertEquals("DENY", page.getHeader("X-Frame-Options"));
         assertEquals(302, mvc.perform(get("/").header("Host", "localhost:8080")
                 .header("Sec-Fetch-Site", "cross-site").header("Sec-Fetch-Mode", "navigate")

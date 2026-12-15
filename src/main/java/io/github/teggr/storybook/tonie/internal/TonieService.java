@@ -12,7 +12,6 @@ import io.github.teggr.storybook.tonie.Tonies;
 import io.github.teggr.storybook.tonie.internal.toniebox.TonieHandler;
 import io.github.teggr.storybook.tonie.internal.toniebox.beans.toniebox.*;
 import io.github.teggr.storybook.utils.problems.Problem;
-import io.github.teggr.storybook.youtube.media.MediaTools;
 
 @Service
 public class TonieService implements Tonies {
@@ -79,11 +78,11 @@ public class TonieService implements Tonies {
         return result.toArray(Chapter[]::new);
     }
    /** (non-Javadoc)
- * @see io.github.teggr.storybook.tonie.Tonies#upload(java.lang.String, java.lang.String, int, java.lang.String, java.nio.file.Path, double, io.github.teggr.storybook.youtube.media.MediaTools.Progress)
+ * @see io.github.teggr.storybook.tonie.Tonies#upload(java.lang.String, java.lang.String, int, java.lang.String, java.nio.file.Path, double, io.github.teggr.storybook.tonie.Tonies.Progress)
  */
 @Override
 public  void upload(String key, String revision, int position, String title, Path file,
-                double duration, MediaTools.Progress progress) throws Exception {
+                double duration, Tonies.Progress progress) throws Exception {
         connected(handler -> {
             CreativeTonie tonie = find(handler, key);
             validate(tonie, revision, position, duration);

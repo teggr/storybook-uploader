@@ -100,7 +100,7 @@ const reviewForm = document.getElementById("review-form");
 if (reviewForm) {
     const title = reviewForm.elements.title;
     const position = reviewForm.elements.position;
-    const key = ["storybook-draft", reviewForm.elements.flow.value, reviewForm.dataset.draftSource,
+    const key = ["storybook-draft", reviewForm.dataset.draftSource,
         reviewForm.dataset.draftTonie, reviewForm.dataset.draftRevision].join(":");
     try {
         const draft = JSON.parse(sessionStorage.getItem(key) || "null");

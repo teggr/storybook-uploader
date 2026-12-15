@@ -5,10 +5,14 @@ import static io.github.teggr.storybook.migrate.TestJson.mapper;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.BiConsumer;
 
+import io.github.teggr.storybook.tonie.Tonies;
+import io.github.teggr.storybook.utils.Values;
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.utils.process.ProcessRunner;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 /** Explicit, test-only browser harness. Never logs in or mutates a real Tonie. */
@@ -19,7 +23,7 @@ public final class BrowserFixture {
         Files.createDirectories(data);
         Path sample = data.resolve("sample.mp3");
         if (!Files.exists(sample))
-            MediaTools.run(List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi",
+            ProcessRunner.run(List.of(Values.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi",
                     "-i", "sine=frequency=440:duration=2", "-codec:a", "libmp3lame", sample.toString()),
                     Duration.ofSeconds(20), line -> {});
         MediaTools media = new MediaTools(mapper()) {
@@ -39,10 +43,10 @@ public final class BrowserFixture {
                 javax.imageio.ImageIO.write(image, "jpeg", out);
                 return out.toByteArray();
             }
-            @Override public Path download(Preview p, Path dir, Progress progress) throws Exception {
-                progress.update("DOWNLOADING", 25); Thread.sleep(1500);
-                progress.update("DOWNLOADING", 75); Thread.sleep(1500);
-                progress.update("CONVERTING", -1); Thread.sleep(1500);
+            @Override public Path download(Preview p, Path dir, BiConsumer<String, Integer> progress) throws Exception {
+                progress.accept("DOWNLOADING", 25); Thread.sleep(1500);
+                progress.accept("DOWNLOADING", 75); Thread.sleep(1500);
+                progress.accept("CONVERTING", -1); Thread.sleep(1500);
                 return Files.copy(sample, dir.resolve("audio.mp3"));
             }
         };
@@ -81,7 +85,7 @@ public final class BrowserFixture {
             }
             @Override public  synchronized Map<String, Object> destination(String key) { return character(key).view(); }
             @Override public  synchronized void upload(String key, String revision, int position, String title, Path file,
-                                               double duration, MediaTools.Progress progress) throws Exception {
+                                               double duration, Tonies.Progress progress) throws Exception {
                 Character target = character(key);
                 if (!revision.equals(target.view().get("revision"))) throw new Problem(409, "Test chapters changed. Refresh.");
                 progress.update("UPLOADING", -1); Thread.sleep(2000);

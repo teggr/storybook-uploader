@@ -96,7 +96,7 @@ public class StoryPageComponent implements HtmlComponent {
                 p().withId("preview-notice").attr("role", "status").attr("aria-live", "polite").withClass("notice"),
                         p("Preview a video to check its title, channel and duration, then save it to your library.")
                                 .withClass("body")).withClass("card");
-        StorySelection.Video preview = p.preview();
+        VideoPreview preview = p.preview();
         if (preview != null) {
             left.with(div(img().withSrc("/youtube/media/thumbnail?id=" + preview.id()).withAlt("Video preview")
                             .withClass("video-artwork"),
@@ -115,8 +115,7 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private DomContent library(StoryPage p) {
-        var filters = form(hidden("flow", p.flowId()),
-                        div(div(label("Search your saved stories").withFor("search"),
+        var filters = form(div(div(label("Search your saved stories").withFor("search"),
                                         input().withId("search").withName("q").withValue(p.query()).attr("maxlength", "200")),
                                 div(label("Sort stories").withFor("sort"),
                                         select(option("Recently added").withValue("recent").withCondSelected(!"title".equals(p.sort())),
@@ -146,8 +145,6 @@ public class StoryPageComponent implements HtmlComponent {
                     .withClass("story-summary");
             var controls = div(
                     audio().withSrc("/library/media/audio/" + item.id()).withPreload("none").isControls(),
-                    action(p, "library/select-audio", hidden("audio", item.id()),
-                            button("Add to Tonie").withClass("primary").withType("submit")).withClass("inline-form"),
                     action(p, "library/delete-audio", hidden("audio", item.id()),
                             button("Delete saved MP3").withType("submit").withCondDisabled(p.busy()))
                             .attr("onsubmit", "return confirm('Delete this saved MP3? Chapters already on Tonies are kept.')")
@@ -165,7 +162,7 @@ public class StoryPageComponent implements HtmlComponent {
                             a("Import another").withHref(url(p, "import")).withClass("button"))
                             .withClass("actions")).withClass("card");
         }
-        return action(p, "library/import",
+        return action(p, "uploads",
                 label("Choose an MP3 (up to 250 MiB)").withFor("mp3"),
                 input().withId("mp3").withName("file").withType("file")
                         .withAccept(".mp3,audio/mpeg").isRequired(),
@@ -198,7 +195,27 @@ public class StoryPageComponent implements HtmlComponent {
         }
         var left = div(characters);
         if (p.destination() != null) left.with(chapterList(p));
-        return div(left, review(p)).withClass("columns");
+        return div(left, div(storyPicker(p), review(p))).withClass("columns");
+    }
+
+    private DomContent storyPicker(StoryPage p) {
+        var items = div();
+        if (p.audioItems().isEmpty()) {
+            items.with(p("No saved stories yet. Import an MP3 or bring one in from YouTube.")
+                    .withClass("body"),
+                    a("Open your library").withHref(url(p, "library")).withClass("button"));
+        }
+        for (Audio item : p.audioItems()) {
+            boolean selected = p.audio() != null && item.id().equals(p.audio().id());
+            items.with(div(div(h3(item.title()),
+                                    p((item.creator().isEmpty() ? "" : item.creator() + " | ")
+                                            + duration(item.duration())).withClass("body")),
+                            action(p, "tonies/select-audio", hidden("audio", item.id()),
+                                    button(selected ? "Selected" : "Choose").withType("submit")
+                                            .withCondDisabled(selected)))
+                    .withClass("story-row row"));
+        }
+        return div(h2("Choose a saved story"), items).withId("story-picker").withClass("card");
     }
 
     private DomContent chapterList(StoryPage p) {
@@ -220,20 +237,19 @@ public class StoryPageComponent implements HtmlComponent {
                     .withClass("story-row row"));
         }
         return card.with(label("Add a new story"),
-                a("+ From library").withHref(url(p, "library")).withClass("button"),
-                a("+ From YouTube").withHref(url(p, "youtube")).withClass("button primary"));
+                a("Choose another saved story").withHref("#story-picker").withClass("button primary"));
     }
 
     private DomContent review(StoryPage p) {
         var card = div(h2("Your next story"), p("Everything in one place before you upload.").withClass("body"))
                 .withClass("card");
-        if (p.destination() == null || p.audio() == null && p.preview() == null)
+        if (p.destination() == null || p.audio() == null)
             return card.with(p(p.destination() == null ? "Choose a Creative Tonie for your selected story."
-                    : "Choose a story from your library or YouTube.").withClass("body"));
+                    : "Choose a saved story from the library.").withClass("body"));
         Map<String, Object> destination = p.destination();
-        String title = p.audio() == null ? p.preview().title() : p.audio().title();
-        double length = p.audio() == null ? p.preview().duration() : p.audio().duration();
-        String source = p.audio() == null ? "video:" + p.preview().id() : "audio:" + p.audio().id();
+        String title = p.audio().title();
+        double length = p.audio().duration();
+        String source = "audio:" + p.audio().id();
         boolean fits = length <= number(destination, "remaining") && number(destination, "slots") > 0;
         var position = select().withName("position").withId("position");
         List<?> chapters = chapters(destination);
@@ -255,7 +271,7 @@ public class StoryPageComponent implements HtmlComponent {
                         p(fits ? "Existing chapters are kept."
                                 : "This story does not fit. Choose a Tonie with enough remaining time and chapter slots.")
                                 .withClass(fits ? "review" : "notice"),
-                        button(p.audio() == null ? "Download & upload" : "Upload saved MP3").withType("submit")
+                        button("Upload saved MP3").withType("submit")
                                 .withClass("primary").withCondDisabled(!fits || p.busy()))
                         .withId("review-form")
                         .attr("data-draft-source", source)
@@ -269,8 +285,8 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private static FormTag action(StoryPage page, String path, DomContent... content) {
-        return form(hidden("flow", page.flowId()), hidden(page.csrf().getParameterName(), page.csrf().getToken()),
-                each(content)).withMethod("post").withAction("/" + path);
+        return form(hidden(page.csrf().getParameterName(), page.csrf().getToken()), each(content))
+                .withMethod("post").withAction("/" + path);
     }
 
     private static DomContent linkTo(StoryPage p, String tab, String label) {
@@ -282,7 +298,7 @@ public class StoryPageComponent implements HtmlComponent {
     }
 
     private static String url(StoryPage page, String tab) {
-        return StoryPageSupport.pageUrl(tab, page.flowId());
+        return StoryPageSupport.pageUrl(tab);
     }
 
     private static List<?> chapters(Map<String, Object> tonie) {

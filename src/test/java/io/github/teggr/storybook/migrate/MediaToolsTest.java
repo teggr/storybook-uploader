@@ -18,6 +18,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.utils.process.ProcessRunner;
+import io.github.teggr.storybook.utils.Values;
+import io.github.teggr.storybook.utils.media.Mp3Audio;
 import io.github.teggr.storybook.youtube.media.MediaTools;
 
 class MediaToolsTest {
@@ -49,13 +52,13 @@ class MediaToolsTest {
     }
 
     @Test void executableFailureIsActionable() {
-        var e = assertThrows(IOException.class, () -> MediaTools.run(List.of("missing-storybook-tool-123"), Duration.ofSeconds(1), line -> {}));
+        var e = assertThrows(IOException.class, () -> ProcessRunner.run(List.of("missing-storybook-tool-123"), Duration.ofSeconds(1), line -> {}));
         assertTrue(e.getMessage().contains("Install it"));
     }
 
     @Test void nonzeroToolExitIsNotSuccess() {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        assertThrows(IOException.class, () -> MediaTools.run(List.of(java, "--invalid-storybook-option"), Duration.ofSeconds(10), line -> {}));
+        assertThrows(IOException.class, () -> ProcessRunner.run(List.of(java, "--invalid-storybook-option"), Duration.ofSeconds(10), line -> {}));
     }
 
     @Test void shutdownTerminatesMediaProcessDescendants() throws Exception {
@@ -67,7 +70,7 @@ class MediaToolsTest {
         try {
             Future<?> result = worker.submit(() -> {
                 try {
-                    MediaTools.run(List.of(java, "-cp", classpath, ProcessFixture.class.getName(), "parent"),
+                    ProcessRunner.run(List.of(java, "-cp", classpath, ProcessFixture.class.getName(), "parent"),
                             Duration.ofSeconds(30), line -> {
                                 if (line.startsWith("child=")) {
                                     child.set(ProcessHandle.of(Long.parseLong(line.substring(6))).orElseThrow());
@@ -77,13 +80,13 @@ class MediaToolsTest {
                 } catch (Exception error) { throw new CompletionException(error); }
             });
             assertTrue(started.await(10, TimeUnit.SECONDS), "Child process did not start");
-            MediaTools.stopAll();
+            ProcessRunner.stopAll();
             assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (child.get().isAlive() && System.nanoTime() < deadline) Thread.sleep(10);
             assertFalse(child.get().isAlive(), "Media child process survived shutdown");
         } finally {
-            MediaTools.stopAll();
+            ProcessRunner.stopAll();
             ProcessHandle process = child.get();
             if (process != null && process.isAlive()) process.destroyForcibly();
             worker.shutdownNow();
@@ -100,14 +103,14 @@ class MediaToolsTest {
             Future<?> a = workers.submit(() -> runFixture(java, classpath, first, started));
             Future<?> b = workers.submit(() -> runFixture(java, classpath, second, started));
             assertTrue(started.await(10, TimeUnit.SECONDS));
-            MediaTools.stopFor(first.get());
+            ProcessRunner.stopFor(first.get());
             assertThrows(ExecutionException.class, () -> a.get(10, TimeUnit.SECONDS));
             assertFalse(b.isDone(), "Unrelated media process was stopped");
-            MediaTools.stopFor(second.get());
+            ProcessRunner.stopFor(second.get());
             assertThrows(ExecutionException.class, () -> b.get(10, TimeUnit.SECONDS));
         } finally {
-            if (first.get() != null) MediaTools.stopFor(first.get());
-            if (second.get() != null) MediaTools.stopFor(second.get());
+            if (first.get() != null) ProcessRunner.stopFor(first.get());
+            if (second.get() != null) ProcessRunner.stopFor(second.get());
             workers.shutdownNow();
         }
     }
@@ -115,7 +118,7 @@ class MediaToolsTest {
     private static void runFixture(String java, String classpath, AtomicReference<Thread> owner, CountDownLatch started) {
         owner.set(Thread.currentThread());
         try {
-            MediaTools.run(List.of(java, "-cp", classpath, ProcessFixture.class.getName(), "signal"),
+            ProcessRunner.run(List.of(java, "-cp", classpath, ProcessFixture.class.getName(), "signal"),
                     Duration.ofSeconds(30), line -> { if ("ready".equals(line)) started.countDown(); });
         } catch (Exception e) {
             throw new CompletionException(e);
@@ -141,14 +144,14 @@ class MediaToolsTest {
 
     @Test void verifiesRealMp3AndRejectsRenamedNonAudio() throws Exception {
         Path mp3 = temp.resolve("sample.mp3");
-        MediaTools.run(List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi",
+        ProcessRunner.run(List.of(Values.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi",
                 "-i", "sine=frequency=440:duration=1", "-codec:a", "libmp3lame", mp3.toString()), Duration.ofSeconds(20), line -> {});
-        assertTrue(new MediaTools(mapper()).probe(mp3) >= 1);
+        assertTrue(new Mp3Audio(mapper()).probe(mp3) >= 1);
         Path wav = temp.resolve("renamed.mp3");
-        MediaTools.run(List.of(MediaTools.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-i",
+        ProcessRunner.run(List.of(Values.env("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-i",
                 mp3.toString(), "-codec:a", "copy", "-f", "wav", wav.toString()), Duration.ofSeconds(20), line -> {});
-        assertEquals(400, assertThrows(Problem.class, () -> new MediaTools(mapper()).probe(wav)).status);
+        assertEquals(400, assertThrows(Problem.class, () -> new Mp3Audio(mapper()).probe(wav)).status);
         Files.writeString(temp.resolve("invalid.mp3"), "not an audio file");
-        assertThrows(IOException.class, () -> new MediaTools(mapper()).probe(temp.resolve("invalid.mp3")));
+        assertThrows(IOException.class, () -> new Mp3Audio(mapper()).probe(temp.resolve("invalid.mp3")));
     }
 }

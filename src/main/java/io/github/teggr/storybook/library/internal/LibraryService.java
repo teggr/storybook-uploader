@@ -4,8 +4,8 @@ import io.github.teggr.storybook.StorybookProperties;
 import io.github.teggr.storybook.library.Audio;
 import io.github.teggr.storybook.library.Library;
 import io.github.teggr.storybook.utils.problems.Problem;
+import io.github.teggr.storybook.utils.storage.FileCleanup;
 import io.github.teggr.storybook.utils.storage.FileStorage;
-import io.github.teggr.storybook.youtube.media.MediaTools;
 
 import java.io.*;
 import java.nio.channels.FileChannel;
@@ -51,7 +51,7 @@ public class LibraryService implements AutoCloseable, Library {
         }
        
         try (var entries = Files.list(staging)) {
-            for (Path p : entries.toList()) MediaTools.clean(p);
+            for (Path p : entries.toList()) FileCleanup.clean(p);
         }
         // A crash between moving a completed file and committing its metadata leaves an orphan.
         Set<String> known = new HashSet<>();

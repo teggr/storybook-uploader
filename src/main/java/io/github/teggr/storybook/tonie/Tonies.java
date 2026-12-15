@@ -4,9 +4,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import io.github.teggr.storybook.youtube.media.MediaTools;
-
 public interface Tonies {
+
+    interface Progress {
+        void update(String stage, int percent);
+    }
 
     List<Map<String, Object>> list() throws Exception;
 
@@ -17,6 +19,6 @@ public interface Tonies {
     Map<String, Object> deleteChapter(String key, String revision, int index) throws Exception;
 
     void upload(String key, String revision, int position, String title, Path file,
-            double duration, MediaTools.Progress progress) throws Exception;
+            double duration, Progress progress) throws Exception;
 
 }

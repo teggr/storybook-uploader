@@ -203,12 +203,13 @@ If a chapter deletion has an uncertain outcome, refresh and check the Tonie befo
 retrying. Simultaneous edits from outside this app cannot be prevented atomically.
 
 Use **Library** to search, listen to, upload, or delete saved MP3s. **Import an MP3**
-copies an existing file from your browser into the backend's library. The server
+at `/uploads` copies an existing file from your browser into the backend's library. The server
 verifies its MP3 container, audio codec, and duration rather than trusting its extension. Deleting
 a library file never deletes chapters already uploaded to a Tonie. Sort the library
 by recently added or title. New YouTube downloads save the creator and thumbnail
 locally when available; older entries and imported MP3s use fallback artwork.
 If artwork cannot be saved, the audio is retained and the job displays a warning.
+YouTube downloads must be saved to the library before they can be uploaded to a Tonie.
 Finished activity can be dismissed from the page.
 
 ## Storage and recovery

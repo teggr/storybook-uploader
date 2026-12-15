@@ -23,13 +23,14 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import io.github.teggr.storybook.tonie.internal.Credentials;
 import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.StorybookProperties;
+import io.github.teggr.storybook.AudioJobRecovery;
 import io.github.teggr.storybook.web.Errors;
 import io.github.teggr.storybook.web.StoryPageExceptionHandler;
 import io.github.teggr.storybook.web.StoryPageComponent;
 import io.github.teggr.storybook.web.StoryPageSupport;
 import io.github.teggr.storybook.web.HomeController;
 import io.github.teggr.storybook.web.config.WebConfiguration;
-import io.github.teggr.storybook.web.file.FilePagesController;
+import io.github.teggr.storybook.web.uploads.UploadsPagesController;
 import io.github.teggr.storybook.web.library.LibraryController;
 import io.github.teggr.storybook.web.library.LibraryPagesController;
 import io.github.teggr.storybook.web.tonie.TonieJobsComponent;
@@ -42,9 +43,7 @@ import io.github.teggr.storybook.web.security.LogoutComponent;
 import io.github.teggr.storybook.web.security.SecurityConfiguration;
 import io.github.teggr.storybook.web.youtube.YouTubeController;
 import io.github.teggr.storybook.youtube.media.MediaTools;
-import io.github.teggr.storybook.utils.jobs.JobRequest;
-import io.github.teggr.storybook.utils.jobs.Jobs;
-import io.github.teggr.storybook.youtube.AudioJobs;
+import io.github.teggr.storybook.utils.media.Mp3Audio;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -53,6 +52,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 final class FixtureServer implements AutoCloseable {
     private final Map<String, Object> properties;
     private final MediaTools media;
+    private final Mp3Audio mp3Audio;
     private final TonieService tonies;
     private final int port;
     private ConfigurableApplicationContext context;
@@ -63,8 +63,18 @@ final class FixtureServer implements AutoCloseable {
     }
 
     FixtureServer(Path data, Path web, int port, MediaTools media, TonieService tonies, Map<String, Object> overrides) {
+        this(data, web, port, media, new Mp3Audio(TestJson.mapper()), tonies, overrides);
+    }
+
+    FixtureServer(Path data, Path web, int port, MediaTools media, Mp3Audio mp3Audio, TonieService tonies) {
+        this(data, web, port, media, mp3Audio, tonies, Map.of());
+    }
+
+    private FixtureServer(Path data, Path web, int port, MediaTools media, Mp3Audio mp3Audio,
+                          TonieService tonies, Map<String, Object> overrides) {
         this.port = port;
         this.media = media;
+        this.mp3Audio = mp3Audio;
         this.tonies = tonies;
         properties = new HashMap<>(Map.of("storybook.data", data.toAbsolutePath().toString(),
                 "server.port", port,
@@ -94,6 +104,7 @@ final class FixtureServer implements AutoCloseable {
     private void supply(ConfigurableApplicationContext app) {
         app.addBeanFactoryPostProcessor(factory -> {
             factory.registerSingleton("media", media);
+            factory.registerSingleton("mp3Audio", mp3Audio);
             factory.registerSingleton("tonies", tonies);
         });
     }
@@ -123,10 +134,6 @@ final class FixtureServer implements AutoCloseable {
         return new Response(result.getResponse());
     }
 
-    void startJob(JobRequest request) throws Exception {
-        context.getBean(Jobs.class).start(context.getBean(AudioJobs.class).create(request));
-    }
-
     public void close() { context.close(); }
 
     record Request(String method, String target, Map<String, String> headers, byte[] body) {
@@ -146,13 +153,14 @@ final class FixtureServer implements AutoCloseable {
     @EnableConfigurationProperties(StorybookProperties.class)
     @ComponentScan(basePackages = {"io.github.teggr.storybook.utils.jobs",
             "io.github.teggr.storybook.utils.storage", "io.github.teggr.storybook.library",
-            "io.github.teggr.storybook.tonie", "io.github.teggr.storybook.youtube"},
+            "io.github.teggr.storybook.tonie", "io.github.teggr.storybook.youtube",
+            "io.github.teggr.storybook.uploads"},
             excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE,
                     classes = {MediaTools.class, TonieService.class}))
-    @Import({SecurityConfiguration.class, WebConfiguration.class, Errors.class,
+    @Import({AudioJobRecovery.class, SecurityConfiguration.class, WebConfiguration.class, Errors.class,
             LoginController.class, LoginComponent.class, LogoutComponent.class,
             StoryPageComponent.class, TonieJobsComponent.class, YouTubeJobsComponent.class,
-            StoryPageSupport.class, StoryPageExceptionHandler.class, LibraryPagesController.class, FilePagesController.class,
+            StoryPageSupport.class, StoryPageExceptionHandler.class, LibraryPagesController.class, UploadsPagesController.class,
             ToniePagesController.class, YouTubePagesController.class,
             YouTubeController.class,
             LibraryController.class, HomeController.class})

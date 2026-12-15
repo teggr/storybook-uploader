@@ -16,7 +16,7 @@ import static j2html.TagCreator.*;
 @Component
 @HtmlTemplate("youtube-jobs")
 public class YouTubeJobsComponent implements HtmlComponent {
-    record Panel(String flowId, CsrfToken csrf, Map<String, Object> job,
+    record Panel(CsrfToken csrf, Map<String, Object> job,
                  boolean hasPreview, long selectionRevision) {}
 
     @Override
@@ -30,7 +30,7 @@ public class YouTubeJobsComponent implements HtmlComponent {
         boolean terminal = Protocol.terminal(stage);
         var result = div().withId("job-panel")
                 .attr("data-job-id", id).attr("data-job-stage", stage)
-                .attr(hxGet("/youtube/jobs?flow=" + panel.flowId()))
+                .attr(hxGet("/youtube/jobs"))
                 .attr(hxTrigger(id.isEmpty() || terminal ? "every 15s" : "every 1s"))
                 .attr(hxSwap("outerHTML"))
                 .attr("aria-live", "polite");
@@ -48,18 +48,16 @@ public class YouTubeJobsComponent implements HtmlComponent {
             card.with(p("Downloaded and saved to your library.").withClass("body"));
         }
         if (Protocol.COMPLETE.equals(stage)) {
-            card.with(div(a("Go to library").withHref("/library?flow=" + panel.flowId())
+            card.with(div(a("Go to library").withHref("/library")
                             .withClass("button primary"),
-                    form(hidden("flow", panel.flowId()),
-                            hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
+                    form(hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
                             hidden("selectionRevision", Long.toString(panel.selectionRevision())),
                             button("Next video").withType("submit"))
                             .withMethod("post").withAction("/youtube/next-video").withClass("inline-form"))
                     .withClass("actions"));
         } else if ((Protocol.FAILED.equals(stage) || Protocol.INTERRUPTED.equals(stage))
                 && panel.hasPreview()) {
-            card.with(form(hidden("flow", panel.flowId()),
-                            hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
+            card.with(form(hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
                             hidden("selectionRevision", Long.toString(panel.selectionRevision())),
                             button("Retry").withType("submit").withClass("primary"))
                     .withMethod("post").withAction("/youtube/download").withClass("inline-form"));

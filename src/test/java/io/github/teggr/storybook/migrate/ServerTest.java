@@ -23,6 +23,7 @@ import io.github.teggr.storybook.tonie.internal.TonieService;
 import io.github.teggr.storybook.utils.problems.Problem;
 import io.github.teggr.storybook.utils.jobs.JobRequest;
 import io.github.teggr.storybook.youtube.media.MediaTools;
+import io.github.teggr.storybook.utils.media.Mp3Audio;
 
 import java.net.ServerSocket;
 import java.net.URI;
@@ -276,10 +277,11 @@ class ServerTest {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         Path data = root.resolve("library");
-        MediaTools media = new MediaTools(mapper()) {
+        Mp3Audio mp3Audio = new Mp3Audio(mapper()) {
             @Override public  double probe(Path file) { return 1; }
         };
-        try (FixtureServer server = new FixtureServer(data, root.resolve("missing-web"), port, media, new TonieService())) {
+        try (FixtureServer server = new FixtureServer(data, root.resolve("missing-web"), port,
+                new MediaTools(mapper()), mp3Audio, new TonieService())) {
             server.start();
             URI base = URI.create("http://127.0.0.1:" + port);
             HttpClient client = authenticatedClient(port);
@@ -287,32 +289,28 @@ class ServerTest {
             var start = client.send(HttpRequest.newBuilder(base.resolve("/")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(302, start.statusCode());
-            String location = start.headers().firstValue("location").orElseThrow();
-            String query = URI.create(location).getQuery();
-            String flow = Arrays.stream(query.split("&"))
-                    .filter(parameter -> parameter.startsWith("flow="))
-                    .map(parameter -> parameter.substring("flow=".length())).findFirst().orElseThrow();
+            assertEquals("/library", URI.create(start.headers().firstValue("location").orElseThrow()).getPath());
             Path file = root.resolve("limit.mp3");
             String boundary = "storybook-boundary";
             String prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Limit.mp3\"\r\n"
                     + "Content-Type: audio/mpeg\r\n\r\n";
             String suffix = "\r\n--" + boundary + "--\r\n";
-            for (long size : new long[] {MediaTools.MAX_BYTES, MediaTools.MAX_BYTES + 1}) {
+            for (long size : new long[] {Mp3Audio.MAX_BYTES, Mp3Audio.MAX_BYTES + 1}) {
                 try (var output = new java.io.RandomAccessFile(file.toFile(), "rw")) { output.setLength(size); }
                 var body = HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(prefix),
                         HttpRequest.BodyPublishers.ofFile(file), HttpRequest.BodyPublishers.ofString(suffix));
-                var upload = HttpRequest.newBuilder(base.resolve("/library/import?flow=" + flow))
+                var upload = HttpRequest.newBuilder(base.resolve("/uploads"))
                         .timeout(java.time.Duration.ofSeconds(60))
                         .header("X-CSRF-TOKEN", token).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(body).build();
                 var result = client.send(upload, HttpResponse.BodyHandlers.ofString());
-                assertEquals(size == MediaTools.MAX_BYTES ? 302 : 413, result.statusCode(), result.body());
+                assertEquals(size == Mp3Audio.MAX_BYTES ? 302 : 413, result.statusCode(), result.body());
             }
             try (var entries = Files.list(data.resolve("staging"))) { assertEquals(0, entries.count()); }
         }
         try (LibraryService reopened = new LibraryService(TestStorybookProperties.withData(data), mapper())) {
             assertEquals(1, reopened.list("").size());
-            assertEquals(MediaTools.MAX_BYTES, reopened.list("").get(0).bytes());
+            assertEquals(Mp3Audio.MAX_BYTES, reopened.list("").get(0).bytes());
         }
     }
     @Test void bindsTypedPreviewRequest() throws Exception {

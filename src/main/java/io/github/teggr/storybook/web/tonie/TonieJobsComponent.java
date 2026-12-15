@@ -16,7 +16,7 @@ import static j2html.TagCreator.*;
 @Component
 @HtmlTemplate("tonie-jobs")
 public class TonieJobsComponent implements HtmlComponent {
-    record Panel(String flowId, CsrfToken csrf, Map<String, Object> job, String dismissedJob) {}
+    record Panel(CsrfToken csrf, Map<String, Object> job, String dismissedJob) {}
 
     @Override
     public DomContent render(RenderContext context) {
@@ -29,7 +29,7 @@ public class TonieJobsComponent implements HtmlComponent {
         boolean terminal = Protocol.terminal(stage);
         var result = div().withId("job-panel")
                 .attr("data-job-id", id).attr("data-job-stage", stage)
-                .attr(hxGet("/tonies/jobs?flow=" + panel.flowId()))
+                .attr(hxGet("/tonies/jobs"))
                 .attr(hxTrigger(id.isEmpty() || terminal ? "every 15s" : "every 1s"))
                 .attr(hxSwap("outerHTML"))
                 .attr("aria-live", "polite");
@@ -37,8 +37,7 @@ public class TonieJobsComponent implements HtmlComponent {
 
         var card = div().withClass("job-card");
         card.with(div(h2(Values.text(job, "title") + " | " + stage.replace('_', ' ')),
-                iff(terminal, form(hidden("flow", panel.flowId()),
-                        hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
+                iff(terminal, form(hidden(panel.csrf().getParameterName(), panel.csrf().getToken()),
                         hidden("job", id),
                         button("Dismiss").withType("submit"))
                         .withMethod("post").withAction("/tonies/jobs/dismiss"))).withClass("row"));
