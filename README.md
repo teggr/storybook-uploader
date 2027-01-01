@@ -8,7 +8,7 @@ route. The browser application requires a username and password.
 
 ## Prerequisites
 
-* JDK 17 or newer. The included Maven wrapper downloads Maven.
+* JDK 25 or newer. The included Maven wrapper downloads Maven.
 * [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube preview/download.
 * [ffmpeg and ffprobe](https://ffmpeg.org) for MP3 conversion and validation.
 * Your my.tonies.com username/password for managing and uploading to Tonies.
@@ -106,7 +106,7 @@ $version = .\mvnw.cmd -q '-Dexpression=project.version' -DforceStdout help:evalu
 This opt-in Maven profile builds a versioned
 `teggr/storybook-uploader:<project-version>` image through the Fabric8 Docker
 Maven plugin. The multi-stage build compiles the backend and browser bundle;
-the runtime contains Java 17, ffmpeg/ffprobe, yt-dlp, and Deno
+the runtime contains Java 25, ffmpeg/ffprobe, yt-dlp, and Deno
 for YouTube's JavaScript challenges. It does not start containers or push images.
 Override the image name with `'-Ddocker.image=your-registry/storybook:your-tag'`.
 Normal Maven builds do not require Docker.

@@ -11,9 +11,9 @@
     <cn1.version>7.0.283</cn1.version>
     <cn1.plugin.version>${cn1.version}</cn1.plugin.version>
     <cn1app.name>storybook</cn1app.name>
-    <maven.compiler.source>17</maven.compiler.source>
-    <maven.compiler.target>17</maven.compiler.target>
-    <maven.compiler.release>17</maven.compiler.release>
+    <maven.compiler.source>25</maven.compiler.source>
+    <maven.compiler.target>25</maven.compiler.target>
+    <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <repositories>
