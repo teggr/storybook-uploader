@@ -1,9 +1,9 @@
 //DEPS org.xerial:sqlite-jdbc:3.46.1.0
-//DEPS com.fasterxml.jackson.core:jackson-databind:2.22.4
+//DEPS tools.jackson.core:jackson-databind:3.1.8
 //DEPS org.slf4j:slf4j-simple:2.0.17
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;

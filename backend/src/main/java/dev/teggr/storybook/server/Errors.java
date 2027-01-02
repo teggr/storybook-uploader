@@ -40,7 +40,7 @@ public class Errors {
             return Responses.json(405, Map.of("error", "Method not allowed."));
         if (error instanceof IllegalArgumentException)
             return Responses.json(400, Map.of("error", "Malformed request."));
-        if (error instanceof JsonProcessingException) {
+        if (error instanceof JsonProcessingException || error instanceof tools.jackson.core.JacksonException) {
             LOG.error("Request failed: unexpected JSON from a backend service.");
             return Responses.json(502, Map.of("error", "A backend service returned an unexpected response."));
         }

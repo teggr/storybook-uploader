@@ -187,8 +187,21 @@ class LibraryTest {
     }
     @Test void failsOnCorruptRecordInsteadOfHidingIt() throws Exception {
         try (Library lib = new Library(root)) {
-            Files.writeString(root.resolve("records").resolve("audio").resolve("bad.json"), "null");
-            assertThrows(FileStore.Failure.class, () -> lib.list(""));
+            Path record = root.resolve("records").resolve("audio").resolve("bad.json");
+            for (String invalid : List.of("null", "{", "{}", "{\"duration\":null}", "{} {}")) {
+                Files.writeString(record, invalid);
+                assertThrows(FileStore.Failure.class, () -> lib.list(""), invalid);
+            }
+        }
+    }
+    @Test void failedJsonWriteCleansUpTemporaryFile() throws Exception {
+        FileStore store = new FileStore(root);
+        Map<String, Object> job = new LinkedHashMap<>();
+        job.put("id", "recursive");
+        job.put("self", job);
+        assertThrows(FileStore.Failure.class, () -> store.saveJob(job));
+        try (var files = Files.list(root.resolve("records").resolve("jobs"))) {
+            assertEquals(0, files.count());
         }
     }
     @Test void refusesIncompleteRecordsDirectoryWithoutQuarantiningAudio() throws Exception {

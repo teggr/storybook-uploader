@@ -1,6 +1,6 @@
 package dev.teggr.storybook.server;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -51,7 +51,7 @@ public final class RequestBodies extends OncePerRequestFilter {
                             try {
                                 if (Json.object(new String(bytes, StandardCharsets.UTF_8)) == null)
                                     throw new Problem(400, "Malformed JSON request.");
-                            } catch (JsonProcessingException error) { throw new Problem(400, "Malformed JSON request."); }
+                            } catch (JacksonException error) { throw new Problem(400, "Malformed JSON request."); }
                             throw new Problem(409, "Another audio job is active. Wait for it to finish.");
                         }
                     }

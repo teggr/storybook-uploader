@@ -334,6 +334,14 @@ Backend tests exercise persistence/recovery, URL and MP3 validation, process
 failures, insertion and capacity checks, job concurrency, login, and CSRF
 protection. The real-media validation test requires ffmpeg/ffprobe.
 
+The backend uses Jackson 3 for application JSON. `toniebox-api:3.7` still
+requires Jackson 2 through `jsonhelper:1.4`; it cannot be replaced by Jackson 3
+without an upstream migration. The Jackson 2 BOM is imported before Spring
+Boot's BOM to retain the patched 2.21 LTS override. The effective backend
+dependency tree can be checked with `bash mvnw -Pbackend -pl backend -am
+dependency:tree`. The standalone JBang scripts declare their own Jackson 3
+version and must be reviewed independently when upgrading.
+
 An explicit **test-only** browser fixture can exercise the UI without credentials:
 
 ```powershell
