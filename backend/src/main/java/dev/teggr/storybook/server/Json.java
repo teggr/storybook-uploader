@@ -1,17 +1,17 @@
 package dev.teggr.storybook.server;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
 
 final class Json {
     static final ObjectMapper MAPPER = new ObjectMapper();
     static String write(Object value) {
         try { return MAPPER.writeValueAsString(value); }
-        catch (IOException e) { throw new IllegalStateException("Could not encode application data", e); }
+        catch (JacksonException e) { throw new IllegalStateException("Could not encode application data", e); }
     }
-    static Map<String, Object> object(String text) throws IOException {
+    static Map<String, Object> object(String text) {
         return MAPPER.readValue(text, new TypeReference<Map<String, Object>>() {});
     }
     static String text(Map<String, Object> map, String key) {

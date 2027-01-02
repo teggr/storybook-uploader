@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
+import tools.jackson.core.JacksonException;
 
 final class Credentials {
     record Account(String username, String password) {}
@@ -18,7 +19,7 @@ final class Credentials {
         if (!configured()) throw new Problem(503, "Enter your Tonie account credentials first.");
         Map<String, Object> data;
         try { data = Json.object(Files.readString(file, StandardCharsets.UTF_8)); }
-        catch (IOException e) { throw new IOException("Could not read the Tonie credential file.", e); }
+        catch (IOException | JacksonException e) { throw new IOException("Could not read the Tonie credential file.", e); }
         String username = Json.text(data, "username"), password = Json.text(data, "password");
         if (username.isBlank() || password.isBlank()) throw new IOException("The Tonie credential file is invalid. Enter your credentials again.");
         return new Account(username, password);

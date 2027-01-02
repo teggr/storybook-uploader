@@ -1,6 +1,7 @@
 package dev.teggr.storybook.server;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -110,7 +111,7 @@ final class FileStore {
                           DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readValue(path.toFile());
         }
-        catch (IOException e) { throw new Failure(e); }
+        catch (JacksonException e) { throw new Failure(e); }
     }
 
     private static void write(Path path, Object value) throws IOException {
@@ -119,7 +120,7 @@ final class FileStore {
             temp = Files.createTempFile(path.getParent(), ".write-", ".tmp");
             Json.MAPPER.writeValue(temp.toFile(), value);
             Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             if (temp != null) {
                 try { Files.deleteIfExists(temp); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             }

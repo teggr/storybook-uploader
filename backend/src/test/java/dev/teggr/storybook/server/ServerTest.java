@@ -247,6 +247,12 @@ class ServerTest {
             assertFalse(body.contains("upstream response"));
         }
     }
+    @Test void jackson3UpstreamFailureDoesNotExposeDetails() {
+        var error = assertThrows(tools.jackson.core.JacksonException.class, () -> Json.object("{secret"));
+        var response = new Errors().response(error);
+        assertEquals(502, response.getStatusCode().value());
+        assertEquals("{\"error\":\"A backend service returned an unexpected response.\"}", response.getBody());
+    }
     @Test void storageFailuresDoNotExposeFilesystemDetails() throws Exception {
         try (FixtureServer server = new FixtureServer(root, root.resolve("web"), 8080, new MediaTools(), new TonieService())) {
             Files.writeString(root.resolve("records").resolve("audio").resolve("broken.json"), "{");
