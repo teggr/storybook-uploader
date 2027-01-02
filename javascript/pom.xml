@@ -11,7 +11,7 @@
     <dependency><groupId>dev.teggr.storybook</groupId><artifactId>storybook-common</artifactId><version>${project.version}</version></dependency>
   </dependencies>
   <build><resources><resource><directory>src/main/javascript</directory></resource></resources><plugins>
-    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.5.1</version>
       <executions><execution><id>default-jar</id><phase>none</phase></execution></executions>
     </plugin>
     <plugin><groupId>com.codenameone</groupId><artifactId>codenameone-maven-plugin</artifactId>
